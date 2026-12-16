@@ -1,0 +1,51 @@
+# harness remove deletes only what no remaining harness uses, works offline,
+# and never removes the last harness.
+release market toolkit-v1.0.0
+cd repo
+exec pluck init --harness claude,copilot,opencode --marketplace ../market
+exec pluck install toolkit
+mv ../market ../market-away
+
+# Copilot shares every file with Claude: nothing to delete.
+exec pluck harness remove copilot
+stdout '^removed harness copilot$'
+exists .claude/agents/reviewer.md
+exists .claude/skills/review/SKILL.md
+exists .mcp.json
+! grep '^    - copilot$' pluck.lock
+
+# OpenCode's own files and entries go; the shared skill and Claude's stay.
+exec pluck harness remove opencode
+! exists .opencode/agents/reviewer.md
+! exists opencode.json
+exists .claude/agents/reviewer.md
+exists .claude/skills/review/SKILL.md
+grep '"github"' .mcp.json
+! grep '\.opencode/' pluck.lock
+! grep 'opencode\.json' pluck.lock
+exec pluck list
+stdout '^toolkit +1.0.0 +ok$'
+
+exits 2 pluck harness remove claude
+stderr 'claude is the only harness left'
+exits 2 pluck harness remove opencode
+stderr 'harness opencode is not declared'
+
+-- repo/.keep --
+-- market/plugins/toolkit/pluck.yaml --
+name: toolkit
+description: Toolkit
+-- market/plugins/toolkit/agents/reviewer.md --
+---
+name: reviewer
+description: Reviews code
+---
+Review.
+-- market/plugins/toolkit/skills/review/SKILL.md --
+---
+name: review
+description: Review
+---
+Review.
+-- market/plugins/toolkit/mcp.json --
+{"mcpServers": {"github": {"type": "http", "url": "https://api.example.com/mcp"}}}

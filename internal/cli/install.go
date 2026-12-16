@@ -67,7 +67,7 @@ func install(out io.Writer, arg string, dryRun bool) error {
 		printPlan(out, pl)
 		return nil
 	}
-	lock.Packages[name] = pl.Entry(rel.Version, rel.SHA)
+	lock.Packages[name] = pl.Entry(rel.Version, rel.SHA, rendered.Commands)
 	return apply.Apply(repoDir, pl, lock)
 }
 
@@ -97,6 +97,19 @@ func fetchRelease(mp *marketplace.Marketplace, req marketplace.Request, harnesse
 		return marketplace.Release{}, harness.Rendered{}, err
 	}
 	return rel, rendered, nil
+}
+
+// requireLocked fails unless the release pluck.lock records for a package
+// is still in the marketplace at the same commit: for commands that must
+// render exactly that release.
+func requireLocked(mp *marketplace.Marketplace, name string, installed lockfile.Package) error {
+	locked := marketplace.Release{Package: name, Version: installed.Version, SHA: installed.SHA}
+	if err := mp.VerifyLocked(locked); marketplace.IsUserError(err) {
+		return userErrorf("can't render %s at its locked release: %v", name, err)
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 // verifyLocked fails if the release pluck.lock records for a package has had

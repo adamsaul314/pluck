@@ -21,6 +21,8 @@ import (
 type Rendered struct {
 	Files   []files.File
 	Entries []mcpconfig.Entry
+	// Commands names the package's commands, for the lockfile.
+	Commands []string
 }
 
 // Name identifies a harness.
@@ -33,13 +35,45 @@ const (
 	OpenCode Name = "opencode"
 )
 
-// renderers holds each harness's adapter. Copilot CLI reads agents and
-// skills from Claude's .claude/ folders (verified in ticket #2), so it
-// renders exactly the same files.
-var renderers = map[Name]func(*plugin.Package) (Rendered, error){
-	Claude:   renderClaude,
-	Copilot:  renderClaude,
-	OpenCode: renderOpenCode,
+// adapter is one harness's translation: how it renders a package, and which
+// repo paths and config files it uses (so pluck can tell, without
+// re-rendering, what a harness still needs).
+type adapter struct {
+	render func(*plugin.Package) (Rendered, error)
+	// claims reports whether a repo path could be one of its files, given
+	// the package's command names.
+	claims  func(path string, commands []string) bool
+	configs []string // config files it adds entries to
+}
+
+// adapters holds each harness's adapter. Copilot CLI reads agents and skills
+// from Claude's .claude/ folders and .mcp.json (verified in ticket #2), so
+// it renders exactly the same files.
+var adapters = map[Name]adapter{
+	Claude:   claudeAdapter,
+	Copilot:  claudeAdapter,
+	OpenCode: openCodeAdapter,
+}
+
+// Claims reports whether harness h uses the repo file at path for a package
+// with the given command names: some file it renders could live there.
+func Claims(h Name, path string, commands []string) bool {
+	return adapters[h].claims(path, commands)
+}
+
+// skillFolder returns the skill name of a path in .claude/skills/<name>/.
+func skillFolder(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, ".claude/skills/")
+	if !ok {
+		return "", false
+	}
+	name, _, _ := strings.Cut(rest, "/")
+	return name, true
+}
+
+// ClaimsConfig reports whether harness h adds entries to config file.
+func ClaimsConfig(h Name, file string) bool {
+	return slices.Contains(adapters[h].configs, file)
 }
 
 // Names lists every harness, in the order help text shows them.
@@ -59,7 +93,7 @@ func List() string {
 func Parse(names []string) ([]Name, error) {
 	hs := make([]Name, len(names))
 	for i, n := range names {
-		if _, ok := renderers[Name(n)]; !ok {
+		if _, ok := adapters[Name(n)]; !ok {
 			return nil, fmt.Errorf("unknown harness %q: supported harnesses are %s", n, List())
 		}
 		hs[i] = Name(n)
@@ -70,11 +104,11 @@ func Parse(names []string) ([]Name, error) {
 // Render renders a package for one harness, at paths relative to the repo
 // root.
 func Render(h Name, pkg *plugin.Package) (Rendered, error) {
-	render, ok := renderers[h]
+	a, ok := adapters[h]
 	if !ok {
 		return Rendered{}, fmt.Errorf("unknown harness %q: supported harnesses are %s", h, List())
 	}
-	return render(pkg)
+	return a.render(pkg)
 }
 
 // RenderAll renders a package for every harness in hs and merges the result:
@@ -89,6 +123,7 @@ func RenderAll(hs []Name, pkg *plugin.Package) (Rendered, error) {
 		if err != nil {
 			return Rendered{}, err
 		}
+		out.Commands = r.Commands
 		for _, f := range r.Files {
 			prev, ok := seenFiles[f.Path]
 			if !ok {
@@ -130,6 +165,15 @@ func sharedSkills(pkg *plugin.Package) []files.File {
 		}
 	}
 	return out
+}
+
+// commandNames lists a package's command names (nil if it has none).
+func commandNames(pkg *plugin.Package) []string {
+	var names []string
+	for _, c := range pkg.Commands {
+		names = append(names, c.Name)
+	}
+	return names
 }
 
 // mcpEntries renders each of a package's MCP servers with an adapter's

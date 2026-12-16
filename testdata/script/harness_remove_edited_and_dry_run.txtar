@@ -1,0 +1,44 @@
+# harness remove won't delete edited files (exit 3, listed, nothing
+# changed) unless --force; both harness commands support --dry-run.
+release market toolkit-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install toolkit
+
+exec pluck harness add --dry-run opencode
+stdout '^would add harness opencode:$'
+stdout '^  write \.opencode/agents/reviewer\.md$'
+! exists .opencode
+! grep opencode pluck.lock
+
+exec pluck harness add opencode
+cp ../mine.md .opencode/agents/reviewer.md
+cp pluck.lock ../with-opencode.lock
+
+exits 3 pluck harness remove opencode
+stderr '\.opencode/agents/reviewer\.md: edited since pluck installed it'
+stderr '--force'
+cmp .opencode/agents/reviewer.md ../mine.md
+cmp pluck.lock ../with-opencode.lock
+
+exec pluck harness remove --dry-run --force opencode
+stdout '^would remove harness opencode:$'
+stdout '^  delete \.opencode/agents/reviewer\.md$'
+exists .opencode/agents/reviewer.md
+
+exec pluck harness remove --force opencode
+! exists .opencode/agents/reviewer.md
+! grep opencode pluck.lock
+
+-- mine.md --
+My OpenCode agent tweaks.
+-- repo/.keep --
+-- market/plugins/toolkit/pluck.yaml --
+name: toolkit
+description: Toolkit
+-- market/plugins/toolkit/agents/reviewer.md --
+---
+name: reviewer
+description: Reviews code
+---
+Review.

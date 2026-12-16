@@ -2,11 +2,21 @@ package harness
 
 import (
 	"path"
+	"strings"
 
 	"github.com/adamsaul314/pluck/internal/files"
 	"github.com/adamsaul314/pluck/internal/mcpconfig"
 	"github.com/adamsaul314/pluck/internal/plugin"
 )
+
+// claudeAdapter renders .claude/ files and .mcp.json entries.
+var claudeAdapter = adapter{
+	render: renderClaude,
+	claims: func(path string, _ []string) bool {
+		return strings.HasPrefix(path, ".claude/")
+	},
+	configs: []string{mcpconfig.ClaudeFile},
+}
 
 // renderClaude renders a package for Claude Code (and Copilot CLI, which
 // reads the same files).
@@ -30,7 +40,7 @@ func renderClaude(pkg *plugin.Package) (Rendered, error) {
 	if err != nil {
 		return Rendered{}, err
 	}
-	return Rendered{Files: out, Entries: entries}, nil
+	return Rendered{Files: out, Entries: entries, Commands: commandNames(pkg)}, nil
 }
 
 // claudeMCPEntry is a server in .mcp.json's mcpServers. Copilot CLI reads

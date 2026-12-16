@@ -1,0 +1,49 @@
+# harness add renders every installed package for the new harness at its
+# locked version (not the latest) and records the harness.
+release market toolkit-v1.0.0
+cp v2-agent.md market/plugins/toolkit/agents/reviewer.md
+release market toolkit-v2.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install toolkit@1.0.0
+exec pluck harness add opencode
+stdout '^added harness opencode$'
+cmp .opencode/agents/reviewer.md ../want-opencode-agent.md
+grep '"github"' opencode.json
+grep '^    - claude$' pluck.lock
+grep '^    - opencode$' pluck.lock
+grep '^        version: 1.0.0$' pluck.lock
+grep '\.opencode/agents/reviewer\.md: sha256' pluck.lock
+exec pluck list
+stdout '^toolkit +1.0.0 +ok$'
+
+-- want-opencode-agent.md --
+---
+description: Reviews code, v1
+mode: subagent
+---
+Review.
+-- v2-agent.md --
+---
+name: reviewer
+description: Reviews code, v2
+---
+Review harder.
+-- repo/.keep --
+-- market/plugins/toolkit/pluck.yaml --
+name: toolkit
+description: Toolkit
+-- market/plugins/toolkit/agents/reviewer.md --
+---
+name: reviewer
+description: Reviews code, v1
+---
+Review.
+-- market/plugins/toolkit/skills/review/SKILL.md --
+---
+name: review
+description: Review
+---
+Review.
+-- market/plugins/toolkit/mcp.json --
+{"mcpServers": {"github": {"type": "http", "url": "https://api.example.com/mcp"}}}

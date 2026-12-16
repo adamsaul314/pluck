@@ -3,6 +3,7 @@ package harness
 import (
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/adamsaul314/pluck/internal/files"
 	"github.com/adamsaul314/pluck/internal/mcpconfig"
@@ -11,9 +12,17 @@ import (
 
 // openCodeAdapter renders .opencode/ files, skills in the shared
 // .claude/skills/ folder, and opencode.json (or opencode.jsonc) entries.
+// Commands get their own .opencode/commands/ file, so a .claude/skills/
+// folder named after a command isn't OpenCode's.
 var openCodeAdapter = adapter{
-	render:  renderOpenCode,
-	paths:   []string{".opencode/", ".claude/skills/"},
+	render: renderOpenCode,
+	claims: func(path string, commands []string) bool {
+		if strings.HasPrefix(path, ".opencode/") {
+			return true
+		}
+		skill, ok := skillFolder(path)
+		return ok && !slices.Contains(commands, skill)
+	},
 	configs: []string{mcpconfig.OpenCodeFile, mcpconfig.OpenCodeJSONCFile},
 }
 
@@ -40,7 +49,7 @@ func renderOpenCode(pkg *plugin.Package) (Rendered, error) {
 	if err != nil {
 		return Rendered{}, err
 	}
-	return Rendered{Files: out, Entries: entries}, nil
+	return Rendered{Files: out, Entries: entries, Commands: commandNames(pkg)}, nil
 }
 
 // openCodeMCPEntry is a server in opencode.json's mcp.servers, in the shape

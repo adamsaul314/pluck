@@ -59,9 +59,6 @@ func harnessRemove(out io.Writer, h string, dryRun, force bool) error {
 	if err != nil {
 		return userErrorf("%s: %v", lockfile.FileName, err)
 	}
-	keepPath := func(path string) bool {
-		return slices.ContainsFunc(remaining, func(r harness.Name) bool { return harness.Claims(r, path) })
-	}
 	keepConfig := func(file string) bool {
 		return slices.ContainsFunc(remaining, func(r harness.Name) bool { return harness.ClaimsConfig(r, file) })
 	}
@@ -77,11 +74,15 @@ func harnessRemove(out io.Writer, h string, dryRun, force bool) error {
 	}
 	var combined plan.Plan
 	for _, name := range slices.Sorted(maps.Keys(lock.Packages)) {
+		commands := lock.Packages[name].Commands
+		keepPath := func(path string) bool {
+			return slices.ContainsFunc(remaining, func(r harness.Name) bool { return harness.Claims(r, path, commands) })
+		}
 		pl, err := plan.Prune(lock, name, repoDir, keepPath, keepConfig, force)
 		if err != nil {
 			return err
 		}
-		next.Packages[name] = pl.Without(lock.Packages[name])
+		next.Packages[name] = lock.Packages[name].Without(pl.Removed())
 		combined.Merge(pl)
 	}
 	if dryRun {
@@ -141,10 +142,7 @@ func harnessAdd(out io.Writer, h string, dryRun bool) error {
 	var combined plan.Plan
 	for _, name := range slices.Sorted(maps.Keys(lock.Packages)) {
 		installed := lock.Packages[name]
-		locked := marketplace.Release{Package: name, Version: installed.Version, SHA: installed.SHA}
-		if err := mp.VerifyLocked(locked); marketplace.IsUserError(err) {
-			return userErrorf("can't render %s at its locked release: %v", name, err)
-		} else if err != nil {
+		if err := requireLocked(mp, name, installed); err != nil {
 			return err
 		}
 		req := marketplace.Request{Package: name, Version: installed.Version}
@@ -156,7 +154,7 @@ func harnessAdd(out io.Writer, h string, dryRun bool) error {
 		if err != nil {
 			return err
 		}
-		next.Packages[name] = pl.Entry(rel.Version, rel.SHA)
+		next.Packages[name] = pl.Entry(rel.Version, rel.SHA, rendered.Commands)
 		combined.Merge(pl)
 	}
 	if dryRun {

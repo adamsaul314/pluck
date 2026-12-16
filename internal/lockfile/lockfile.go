@@ -44,6 +44,35 @@ type Package struct {
 	// MCP records the config entries the package owns: config file → server
 	// name → hash of the server's canonical JSON.
 	MCP map[string]map[string]string `yaml:"mcp,omitempty"`
+	// Commands names the package's slash commands, so pluck can tell,
+	// without the package itself, which skill folders are commands.
+	Commands []string `yaml:"commands,omitempty"`
+}
+
+// Without returns the record with the given files and config entries
+// (config file, server name) taken out.
+func (p Package) Without(paths []string, entries [][2]string) Package {
+	out := p
+	out.Files = maps.Clone(p.Files)
+	for _, path := range paths {
+		delete(out.Files, path)
+	}
+	if p.MCP != nil {
+		out.MCP = map[string]map[string]string{}
+		for file, servers := range p.MCP {
+			out.MCP[file] = maps.Clone(servers)
+		}
+		for _, e := range entries {
+			delete(out.MCP[e[0]], e[1])
+			if len(out.MCP[e[0]]) == 0 {
+				delete(out.MCP, e[0])
+			}
+		}
+		if len(out.MCP) == 0 {
+			out.MCP = nil
+		}
+	}
+	return out
 }
 
 // Status is how an installed package's files on disk compare with the

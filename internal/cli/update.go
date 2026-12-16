@@ -95,7 +95,7 @@ func update(out io.Writer, args []string, dryRun, force bool) error {
 			printPlan(out, pl)
 			continue
 		}
-		next.Packages[name] = pl.Entry(rel.Version, rel.SHA)
+		next.Packages[name] = pl.Entry(rel.Version, rel.SHA, rendered.Commands)
 		combined.Merge(pl)
 		report = append(report, change)
 	}

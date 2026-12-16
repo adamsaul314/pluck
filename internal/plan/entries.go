@@ -58,9 +58,15 @@ func planEntries(lock lockfile.Lock, name, repoDir string, desired []mcpconfig.E
 		wanted[key] = true
 		label := e.File + " server " + e.Name
 		installedBy, owned := owner[key]
-		if owned && installedBy == name && ownHashes[e.File][e.Name] == lockfile.Digest(e.Value) {
-			kept = append(kept, EntryChange{File: e.File, Name: e.Name, Value: e.Value})
-			continue
+		if owned && installedBy == name && !force && ownHashes[e.File][e.Name] == lockfile.Digest(e.Value) {
+			servers, err := serversIn(e.File)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if _, present := servers[e.Name]; present {
+				kept = append(kept, EntryChange{File: e.File, Name: e.Name, Value: e.Value})
+				continue
+			}
 		}
 		switch {
 		case owned && installedBy != name:

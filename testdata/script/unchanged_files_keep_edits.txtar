@@ -22,6 +22,11 @@ cmp .claude/skills/review/SKILL.md ../v2-skill.md
 exec pluck list
 stdout '^toolkit +2.0.0 +modified$'
 
+# --force puts back even files the operation wouldn't change.
+rm .claude/agents/reviewer.md
+exec pluck update --force toolkit@1.0.0
+exists .claude/agents/reviewer.md
+
 -- my-agent.md --
 My own version of the agent.
 -- v2-skill.md --

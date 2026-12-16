@@ -21,6 +21,8 @@ import (
 type Rendered struct {
 	Files   []files.File
 	Entries []mcpconfig.Entry
+	// Commands names the package's commands, for the lockfile.
+	Commands []string
 }
 
 // Name identifies a harness.
@@ -37,8 +39,10 @@ const (
 // repo paths and config files it uses (so pluck can tell, without
 // re-rendering, what a harness still needs).
 type adapter struct {
-	render  func(*plugin.Package) (Rendered, error)
-	paths   []string // path prefixes of the files it renders
+	render func(*plugin.Package) (Rendered, error)
+	// claims reports whether a repo path could be one of its files, given
+	// the package's command names.
+	claims  func(path string, commands []string) bool
 	configs []string // config files it adds entries to
 }
 
@@ -51,15 +55,20 @@ var adapters = map[Name]adapter{
 	OpenCode: openCodeAdapter,
 }
 
-// Claims reports whether harness h uses the repo file at path: some package
-// file it renders could live there.
-func Claims(h Name, path string) bool {
-	for _, prefix := range adapters[h].paths {
-		if strings.HasPrefix(path, prefix) {
-			return true
-		}
+// Claims reports whether harness h uses the repo file at path for a package
+// with the given command names: some file it renders could live there.
+func Claims(h Name, path string, commands []string) bool {
+	return adapters[h].claims(path, commands)
+}
+
+// skillFolder returns the skill name of a path in .claude/skills/<name>/.
+func skillFolder(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, ".claude/skills/")
+	if !ok {
+		return "", false
 	}
-	return false
+	name, _, _ := strings.Cut(rest, "/")
+	return name, true
 }
 
 // ClaimsConfig reports whether harness h adds entries to config file.
@@ -114,6 +123,7 @@ func RenderAll(hs []Name, pkg *plugin.Package) (Rendered, error) {
 		if err != nil {
 			return Rendered{}, err
 		}
+		out.Commands = r.Commands
 		for _, f := range r.Files {
 			prev, ok := seenFiles[f.Path]
 			if !ok {
@@ -155,6 +165,15 @@ func sharedSkills(pkg *plugin.Package) []files.File {
 		}
 	}
 	return out
+}
+
+// commandNames lists a package's command names (nil if it has none).
+func commandNames(pkg *plugin.Package) []string {
+	var names []string
+	for _, c := range pkg.Commands {
+		names = append(names, c.Name)
+	}
+	return names
 }
 
 // mcpEntries renders each of a package's MCP servers with an adapter's

@@ -106,11 +106,17 @@ func Sync(lock lockfile.Lock, name, repoDir string, rendered []files.File, entri
 			itemDirs[strings.Join(parts[:itemDepth], "/")] = true
 		}
 		installedBy, owned := owner[f.Path]
-		if owned && installedBy == name && recorded[f.Path] == lockfile.Digest(f.Data) {
+		if owned && installedBy == name && !opts.Force && recorded[f.Path] == lockfile.Digest(f.Data) {
 			// Unchanged from what pluck installed: leave the file (and any
-			// edits to it) alone.
-			kept = append(kept, f)
-			continue
+			// edits to it) alone, unless it's gone and needs putting back.
+			present, err := exists(repoDir, f.Path)
+			if err != nil {
+				return Plan{}, err
+			}
+			if present {
+				kept = append(kept, f)
+				continue
+			}
 		}
 		writes = append(writes, f)
 		switch {
@@ -181,13 +187,14 @@ func (p *Plan) Merge(other Plan) {
 	p.KeptEntries = append(p.KeptEntries, other.KeptEntries...)
 }
 
-// Entry is the lockfile record for a package once this plan is applied.
-func (p Plan) Entry(version, sha string) lockfile.Package {
+// Entry is the lockfile record for a package once this plan is applied;
+// commands are the package's command names (see lockfile.Package.Commands).
+func (p Plan) Entry(version, sha string, commands []string) lockfile.Package {
 	hashes := make(map[string]string, len(p.Writes)+len(p.Kept))
 	for _, f := range slices.Concat(p.Writes, p.Kept) {
 		hashes[f.Path] = lockfile.Digest(f.Data)
 	}
-	entry := lockfile.Package{Version: version, SHA: sha, Files: hashes}
+	entry := lockfile.Package{Version: version, SHA: sha, Files: hashes, Commands: commands}
 	for _, e := range slices.Concat(p.Entries, p.KeptEntries) {
 		if e.Value == nil {
 			continue

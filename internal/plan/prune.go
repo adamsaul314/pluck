@@ -8,6 +8,17 @@ import (
 	"github.com/adamsaul314/pluck/internal/mcpconfig"
 )
 
+// Removed lists the files and config entries this (pruning) plan takes away,
+// for lockfile.Package.Without.
+func (p Plan) Removed() (paths []string, entries [][2]string) {
+	for _, e := range p.Entries {
+		if e.Value == nil {
+			entries = append(entries, [2]string{e.File, e.Name})
+		}
+	}
+	return p.Deletes, entries
+}
+
 // Prune plans deleting the files and config entries of package name that
 // are no longer needed: a file stays if keepPath says so, an entry stays if
 // keepConfig says its config file does. It needs no package contents, only
@@ -54,32 +65,4 @@ func Prune(lock lockfile.Lock, name, repoDir string, keepPath, keepConfig func(s
 		return Plan{}, &ConflictError{Conflicts: conflicts}
 	}
 	return p, nil
-}
-
-// Without is the lockfile record for a package once this (pruning) plan has
-// taken its deletes and entry removals away.
-func (p Plan) Without(pkg lockfile.Package) lockfile.Package {
-	out := pkg
-	out.Files = maps.Clone(pkg.Files)
-	for _, path := range p.Deletes {
-		delete(out.Files, path)
-	}
-	if pkg.MCP != nil {
-		out.MCP = map[string]map[string]string{}
-		for file, entries := range pkg.MCP {
-			out.MCP[file] = maps.Clone(entries)
-		}
-		for _, e := range p.Entries {
-			if e.Value == nil {
-				delete(out.MCP[e.File], e.Name)
-				if len(out.MCP[e.File]) == 0 {
-					delete(out.MCP, e.File)
-				}
-			}
-		}
-		if len(out.MCP) == 0 {
-			out.MCP = nil
-		}
-	}
-	return out
 }

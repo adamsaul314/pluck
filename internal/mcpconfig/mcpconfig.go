@@ -60,15 +60,15 @@ func Canonical(v any) ([]byte, error) {
 var containers = map[string][]string{
 	ClaudeFile:        {"mcpServers"},
 	OpenCodeFile:      {"mcp", "servers"},
-	openCodeJSONCFile: {"mcp", "servers"},
+	OpenCodeJSONCFile: {"mcp", "servers"},
 }
 
-// openCodeJSONCFile is the commented variant of OpenCode's config, used
+// OpenCodeJSONCFile is the commented variant of OpenCode's config, used
 // instead of opencode.json when a repo already has it.
-const openCodeJSONCFile = "opencode.jsonc"
+const OpenCodeJSONCFile = "opencode.jsonc"
 
 // alternates are the other names a config file may already exist under.
-var alternates = map[string]string{OpenCodeFile: openCodeJSONCFile}
+var alternates = map[string]string{OpenCodeFile: OpenCodeJSONCFile}
 
 // Locate returns the config file pluck should edit for file in repoDir: file
 // itself, unless it doesn't exist and an alternate name for it does (such as

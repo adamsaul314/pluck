@@ -9,6 +9,14 @@ import (
 	"github.com/adamsaul314/pluck/internal/plugin"
 )
 
+// openCodeAdapter renders .opencode/ files, skills in the shared
+// .claude/skills/ folder, and opencode.json (or opencode.jsonc) entries.
+var openCodeAdapter = adapter{
+	render:  renderOpenCode,
+	paths:   []string{".opencode/", ".claude/skills/"},
+	configs: []string{mcpconfig.OpenCodeFile, mcpconfig.OpenCodeJSONCFile},
+}
+
 // renderOpenCode renders a package for OpenCode. Skills go in the shared
 // .claude/skills/ folder, which OpenCode also reads (verified in ticket #2);
 // agents and commands get OpenCode's own files.

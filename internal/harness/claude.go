@@ -8,6 +8,13 @@ import (
 	"github.com/adamsaul314/pluck/internal/plugin"
 )
 
+// claudeAdapter renders .claude/ files and .mcp.json entries.
+var claudeAdapter = adapter{
+	render:  renderClaude,
+	paths:   []string{".claude/"},
+	configs: []string{mcpconfig.ClaudeFile},
+}
+
 // renderClaude renders a package for Claude Code (and Copilot CLI, which
 // reads the same files).
 func renderClaude(pkg *plugin.Package) (Rendered, error) {

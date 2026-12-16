@@ -1,0 +1,60 @@
+# harness add refuses bad requests, and refuses to render anything if a
+# locked release is gone or its tag has moved; nothing is written.
+release market alpha-v1.0.0 beta-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install alpha
+exec pluck install beta
+cp pluck.lock ../installed.lock
+
+exits 2 pluck harness add claude
+stderr 'harness claude is already declared'
+exits 2 pluck harness add vim
+stderr 'unknown harness "vim"'
+
+# beta's tag now points at another commit.
+cd ..
+cp changed.md market/plugins/beta/skills/b/SKILL.md
+release market
+exec git -C market tag -f beta-v1.0.0
+cd repo
+exits 2 pluck harness add opencode
+stderr 'beta-v1.0.0 has moved'
+! exists .opencode
+cmp pluck.lock ../installed.lock
+
+# alpha's tag was deleted.
+exec git -C ../market tag -d alpha-v1.0.0
+exec git -C ../market tag -f beta-v1.0.0 HEAD~1
+exits 2 pluck harness add opencode
+stderr 'alpha'
+! exists .opencode
+cmp pluck.lock ../installed.lock
+
+-- changed.md --
+Changed upstream.
+-- repo/.keep --
+-- market/plugins/alpha/pluck.yaml --
+name: alpha
+description: A
+-- market/plugins/alpha/agents/a.md --
+---
+name: a
+description: A
+---
+A.
+-- market/plugins/beta/pluck.yaml --
+name: beta
+description: B
+-- market/plugins/beta/agents/b.md --
+---
+name: b
+description: B
+---
+B.
+-- market/plugins/beta/skills/b/SKILL.md --
+---
+name: b
+description: B
+---
+B.

@@ -33,13 +33,38 @@ const (
 	OpenCode Name = "opencode"
 )
 
-// renderers holds each harness's adapter. Copilot CLI reads agents and
-// skills from Claude's .claude/ folders (verified in ticket #2), so it
-// renders exactly the same files.
-var renderers = map[Name]func(*plugin.Package) (Rendered, error){
-	Claude:   renderClaude,
-	Copilot:  renderClaude,
-	OpenCode: renderOpenCode,
+// adapter is one harness's translation: how it renders a package, and which
+// repo paths and config files it uses (so pluck can tell, without
+// re-rendering, what a harness still needs).
+type adapter struct {
+	render  func(*plugin.Package) (Rendered, error)
+	paths   []string // path prefixes of the files it renders
+	configs []string // config files it adds entries to
+}
+
+// adapters holds each harness's adapter. Copilot CLI reads agents and skills
+// from Claude's .claude/ folders and .mcp.json (verified in ticket #2), so
+// it renders exactly the same files.
+var adapters = map[Name]adapter{
+	Claude:   claudeAdapter,
+	Copilot:  claudeAdapter,
+	OpenCode: openCodeAdapter,
+}
+
+// Claims reports whether harness h uses the repo file at path: some package
+// file it renders could live there.
+func Claims(h Name, path string) bool {
+	for _, prefix := range adapters[h].paths {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClaimsConfig reports whether harness h adds entries to config file.
+func ClaimsConfig(h Name, file string) bool {
+	return slices.Contains(adapters[h].configs, file)
 }
 
 // Names lists every harness, in the order help text shows them.
@@ -59,7 +84,7 @@ func List() string {
 func Parse(names []string) ([]Name, error) {
 	hs := make([]Name, len(names))
 	for i, n := range names {
-		if _, ok := renderers[Name(n)]; !ok {
+		if _, ok := adapters[Name(n)]; !ok {
 			return nil, fmt.Errorf("unknown harness %q: supported harnesses are %s", n, List())
 		}
 		hs[i] = Name(n)
@@ -70,11 +95,11 @@ func Parse(names []string) ([]Name, error) {
 // Render renders a package for one harness, at paths relative to the repo
 // root.
 func Render(h Name, pkg *plugin.Package) (Rendered, error) {
-	render, ok := renderers[h]
+	a, ok := adapters[h]
 	if !ok {
 		return Rendered{}, fmt.Errorf("unknown harness %q: supported harnesses are %s", h, List())
 	}
-	return render(pkg)
+	return a.render(pkg)
 }
 
 // RenderAll renders a package for every harness in hs and merges the result:

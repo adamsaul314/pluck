@@ -23,6 +23,11 @@ type Plan struct {
 	Writes  []files.File
 	Deletes []string
 	Entries []EntryChange
+	// Kept and KeptEntries are the package's files and entries that stay as
+	// pluck installed them: nothing to write, so the user's edits to them
+	// are left alone, but they still belong in the lockfile entry.
+	Kept        []files.File
+	KeptEntries []EntryChange
 }
 
 // Conflict is one path a command can't safely change.
@@ -92,13 +97,22 @@ func Sync(lock lockfile.Lock, name, repoDir string, rendered []files.File, entri
 		}
 	}
 
+	recorded := lock.Packages[name].Files
 	var conflicts []Conflict
+	var writes, kept []files.File
 	itemDirs := map[string]bool{}
 	for _, f := range rendered {
 		if parts := strings.Split(f.Path, "/"); len(parts) > itemDepth {
 			itemDirs[strings.Join(parts[:itemDepth], "/")] = true
 		}
 		installedBy, owned := owner[f.Path]
+		if owned && installedBy == name && recorded[f.Path] == lockfile.Digest(f.Data) {
+			// Unchanged from what pluck installed: leave the file (and any
+			// edits to it) alone.
+			kept = append(kept, f)
+			continue
+		}
+		writes = append(writes, f)
 		switch {
 		case owned && installedBy != name:
 			conflicts = append(conflicts, Conflict{Path: f.Path, Reason: "already installed by " + installedBy + "; remove it first"})
@@ -146,7 +160,7 @@ func Sync(lock lockfile.Lock, name, repoDir string, rendered []files.File, entri
 		e.File = file
 		located[i] = e
 	}
-	entryChanges, entryConflicts, err := planEntries(lock, name, repoDir, located, opts.Force, "re-run with --force to overwrite your edits")
+	entryChanges, keptEntries, entryConflicts, err := planEntries(lock, name, repoDir, located, opts.Force, "re-run with --force to overwrite your edits")
 	if err != nil {
 		return Plan{}, err
 	}
@@ -154,7 +168,7 @@ func Sync(lock lockfile.Lock, name, repoDir string, rendered []files.File, entri
 	if len(conflicts) > 0 {
 		return Plan{}, &ConflictError{Conflicts: conflicts}
 	}
-	return Plan{Writes: rendered, Deletes: deletes, Entries: entryChanges}, nil
+	return Plan{Writes: writes, Deletes: deletes, Entries: entryChanges, Kept: kept, KeptEntries: keptEntries}, nil
 }
 
 // Merge combines another package's plan into p, for commands that apply
@@ -163,16 +177,18 @@ func (p *Plan) Merge(other Plan) {
 	p.Writes = append(p.Writes, other.Writes...)
 	p.Deletes = append(p.Deletes, other.Deletes...)
 	p.Entries = append(p.Entries, other.Entries...)
+	p.Kept = append(p.Kept, other.Kept...)
+	p.KeptEntries = append(p.KeptEntries, other.KeptEntries...)
 }
 
 // Entry is the lockfile record for a package once this plan is applied.
 func (p Plan) Entry(version, sha string) lockfile.Package {
-	hashes := make(map[string]string, len(p.Writes))
-	for _, f := range p.Writes {
+	hashes := make(map[string]string, len(p.Writes)+len(p.Kept))
+	for _, f := range slices.Concat(p.Writes, p.Kept) {
 		hashes[f.Path] = lockfile.Digest(f.Data)
 	}
 	entry := lockfile.Package{Version: version, SHA: sha, Files: hashes}
-	for _, e := range p.Entries {
+	for _, e := range slices.Concat(p.Entries, p.KeptEntries) {
 		if e.Value == nil {
 			continue
 		}
@@ -192,7 +208,7 @@ func (p Plan) Entry(version, sha string) lockfile.Package {
 // is set.
 func Remove(lock lockfile.Lock, name, repoDir string, force bool) (Plan, error) {
 	pkg := lock.Packages[name]
-	entries, entryConflicts, err := planEntries(lock, name, repoDir, nil, force, "re-run with --force to discard your edits")
+	entries, _, entryConflicts, err := planEntries(lock, name, repoDir, nil, force, "re-run with --force to discard your edits")
 	if err != nil {
 		return Plan{}, err
 	}

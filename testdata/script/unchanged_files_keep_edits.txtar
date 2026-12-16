@@ -1,0 +1,48 @@
+# pluck only conflicts on edited files it would actually change. A file the
+# operation leaves as it was keeps the user's edit and blocks nothing.
+release market toolkit-v1.0.0
+cp v2-skill.md market/plugins/toolkit/skills/review/SKILL.md
+release market toolkit-v2.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install toolkit@1.0.0
+cp ../my-agent.md .claude/agents/reviewer.md
+
+# Adding OpenCode doesn't change .claude/agents/reviewer.md.
+exec pluck harness add opencode
+cmp .claude/agents/reviewer.md ../my-agent.md
+exists .opencode/agents/reviewer.md
+
+# Version 2 changes only the skill, so the update goes ahead and the edit
+# to the agent is kept; list still reports it.
+exec pluck update toolkit
+stdout '^toolkit 1.0.0 → 2.0.0$'
+cmp .claude/agents/reviewer.md ../my-agent.md
+cmp .claude/skills/review/SKILL.md ../v2-skill.md
+exec pluck list
+stdout '^toolkit +2.0.0 +modified$'
+
+-- my-agent.md --
+My own version of the agent.
+-- v2-skill.md --
+---
+name: review
+description: Review v2
+---
+Review v2.
+-- repo/.keep --
+-- market/plugins/toolkit/pluck.yaml --
+name: toolkit
+description: Toolkit
+-- market/plugins/toolkit/agents/reviewer.md --
+---
+name: reviewer
+description: Reviews code
+---
+Review.
+-- market/plugins/toolkit/skills/review/SKILL.md --
+---
+name: review
+description: Review
+---
+Review.

@@ -20,20 +20,22 @@ type Name string
 
 // The harnesses pluck renders for.
 const (
-	Claude  Name = "claude"
-	Copilot Name = "copilot"
+	Claude   Name = "claude"
+	Copilot  Name = "copilot"
+	OpenCode Name = "opencode"
 )
 
 // renderers holds each harness's adapter. Copilot CLI reads agents and
 // skills from Claude's .claude/ folders (verified in ticket #2), so it
 // renders exactly the same files.
 var renderers = map[Name]func(*plugin.Package) ([]files.File, error){
-	Claude:  renderClaude,
-	Copilot: renderClaude,
+	Claude:   renderClaude,
+	Copilot:  renderClaude,
+	OpenCode: renderOpenCode,
 }
 
 // Names lists every harness, in the order help text shows them.
-var Names = []Name{Claude, Copilot}
+var Names = []Name{Claude, Copilot, OpenCode}
 
 // List is the harness names, comma-separated, for messages and help.
 func List() string {
@@ -93,7 +95,9 @@ func RenderAll(hs []Name, pkg *plugin.Package) ([]files.File, error) {
 	return out, nil
 }
 
-func renderClaude(pkg *plugin.Package) ([]files.File, error) {
+// sharedSkills places each skill folder, verbatim, in .claude/skills/,
+// which every harness reads.
+func sharedSkills(pkg *plugin.Package) []files.File {
 	var out []files.File
 	for _, s := range pkg.Skills {
 		for _, f := range s.Files {
@@ -104,68 +108,26 @@ func renderClaude(pkg *plugin.Package) ([]files.File, error) {
 			})
 		}
 	}
-	for _, a := range pkg.Agents {
-		data, err := claudeAgent(a)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, files.File{Path: path.Join(".claude/agents", a.Name+".md"), Data: data})
-	}
-	for _, c := range pkg.Commands {
-		data, err := claudeCommand(c)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, files.File{Path: path.Join(".claude/skills", c.Name, "SKILL.md"), Data: data})
-	}
-	return out, nil
+	return out
 }
 
-// claudeCommand renders a command as a skill only the user can invoke (as
-// /<name>); Copilot CLI reads it the same way (ticket #2).
-func claudeCommand(c plugin.Command) ([]byte, error) {
-	return withFrontmatter(claudeCommandFrontmatter{
-		Name:                   c.Name,
-		Description:            c.Description,
-		DisableModelInvocation: true,
-	}, c.Prompt)
-}
-
-type claudeCommandFrontmatter struct {
-	Name                   string `yaml:"name"`
-	Description            string `yaml:"description"`
-	DisableModelInvocation bool   `yaml:"disable-model-invocation"`
-}
-
-// claudeTools maps each neutral tool word to Claude Code tool names.
-var claudeTools = map[string][]string{
-	"read":   {"Read"},
-	"search": {"Grep", "Glob"},
-	"edit":   {"Edit", "Write"},
-	"shell":  {"Bash"},
-	"web":    {"WebFetch", "WebSearch"},
-}
-
-type claudeAgentFrontmatter struct {
-	Name        string   `yaml:"name"`
-	Description string   `yaml:"description"`
-	Tools       []string `yaml:"tools,omitempty,flow"`
-}
-
-func claudeAgent(a plugin.Agent) ([]byte, error) {
-	fm := claudeAgentFrontmatter{Name: a.Name, Description: a.Description}
+// mapTools translates an agent's neutral tool words through an adapter's
+// table, keeping first-seen order and dropping duplicates. A word missing
+// from the table is an error rather than a silently dropped tool.
+func mapTools(h Name, a plugin.Agent, table map[string][]string) ([]string, error) {
+	var out []string
 	for _, word := range a.Tools {
-		mapped, ok := claudeTools[word]
+		mapped, ok := table[word]
 		if !ok {
-			return nil, fmt.Errorf("agent %s: the Claude adapter has no mapping for tool %q", a.Name, word)
+			return nil, fmt.Errorf("agent %s: the %s adapter has no mapping for tool %q", a.Name, h, word)
 		}
-		for _, tool := range mapped {
-			if !slices.Contains(fm.Tools, tool) {
-				fm.Tools = append(fm.Tools, tool)
+		for _, m := range mapped {
+			if !slices.Contains(out, m) {
+				out = append(out, m)
 			}
 		}
 	}
-	return withFrontmatter(fm, a.Prompt)
+	return out, nil
 }
 
 // withFrontmatter renders a "---" YAML block followed by body.

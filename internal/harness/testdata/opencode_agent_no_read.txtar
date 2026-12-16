@@ -1,0 +1,24 @@
+harness: opencode
+-- in/pluck.yaml --
+name: pkg
+description: Test package
+-- in/agents/runner.md --
+---
+name: runner
+description: Runs things
+tools: [shell]
+---
+Run.
+-- want/.opencode/agents/runner.md --
+---
+description: Runs things
+mode: subagent
+permissions:
+  - action: '*'
+    resource: '*'
+    effect: deny
+  - action: shell
+    resource: '*'
+    effect: allow
+---
+Run.

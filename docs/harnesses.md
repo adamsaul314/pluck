@@ -2,7 +2,7 @@
 
 Where each part of a package lands, how it's translated, and what to watch for. Declare the harnesses a repo uses with `pluck init --harness …` (change them later with `pluck harness add|remove`). Files shared by several harnesses are written once.
 
-Verified against Claude Code 2.1.330, OpenCode 2.4.3 and GitHub Copilot CLI 1.0.118 (see the [real-harness checklist](real-harness-checklist.md)).
+The harness versions this was last verified against are recorded in the [real-harness checklist's results](real-harness-checklist.md#results).
 
 ## Where things land
 
@@ -60,4 +60,4 @@ pluck adds, updates and removes only its own entries. It creates the config file
 - **Copilot CLI: slash commands are interactive.** `/command` runs in an interactive session; with `copilot -p` the text is sent as a normal prompt.
 - **OpenCode: `opencode mcp list`** may show "No MCP servers configured" even when servers are set; `opencode debug config` shows what was actually loaded.
 - **OpenCode: an empty `mcp` block.** If your `opencode.json` started with `"mcp": {}` (or no `mcp` key), installing and then removing a package leaves `"mcp": { "servers": {} }` behind. The same goes for `.mcp.json` starting as `{}`.
-- **Harness formats change.** Each harness's translation lives in one adapter (`internal/harness/claude.go`, `opencode.go`). After a harness update, re-run the real-harness checklist.
+- **Harness formats change.** Each harness's translation lives in one adapter in `internal/harness/`. After a harness update, re-run the real-harness checklist.

@@ -7,11 +7,10 @@ Unit and CLI tests prove pluck writes the files it means to. Only the real harne
 You need Claude Code, OpenCode and GitHub Copilot CLI installed and signed in (OpenCode works without signing in, using its free default model), plus `python3` for the checklist's MCP server.
 
 ```sh
-go build -o /tmp/pluck .
-PLUCK=/tmp/pluck sh docs/checklist/setup.sh
+go build -o pluck-checklist . && PLUCK=./pluck-checklist sh docs/checklist/setup.sh
 ```
 
-The script builds a throwaway marketplace from [`docs/checklist/market`](checklist/market), creates a scratch repo that declares all three harnesses, installs the `pluck-check` package, and prints the scratch repo's path. `cd` there for the checks below.
+You need git 2.28 or newer. The script builds a throwaway marketplace from [`docs/checklist/marketplace`](checklist/marketplace), creates a scratch repo that declares all three harnesses, installs the `pluck-check` package, and prints the scratch repo's path. `cd` there for the checks below.
 
 The `pluck-check` package contains:
 
@@ -19,6 +18,8 @@ The `pluck-check` package contains:
 - **skill** `pluck-codeword`, which knows the codeword `MANGO-TRAPEZE-71`. It also ships the MCP server script.
 - **command** `/pluck-greet`, which replies `PLUCK-HELLO [<arguments>]`.
 - **MCP server** `pluck-echo`, a stdio server. Its `pluck_echo` tool returns `PLUCK-ECHO: <text> (greeting: <$USER>)`, which proves both that the server started and that the `${USER}` placeholder was filled in.
+
+  The server script ships inside the skill, and `mcp.json` runs it from `.claude/skills/pluck-codeword/scripts/`, relative to the repo root. That works here because every harness reads `.claude/skills/` and starts servers from the repo root. Real packages should usually run a published server (`npx`, `uvx`, a binary on `PATH`) instead.
 
 ## Checks
 

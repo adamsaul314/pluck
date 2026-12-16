@@ -84,7 +84,7 @@ You are a careful code reviewer. Check the tests first.
   | `shell` | run shell commands |
   | `web` | fetch URLs and search the web |
 
-  An empty list (`tools: []`) is rejected; leave the field out instead.
+  An empty list (`tools: []`) is rejected; leave the field out instead. The [harness notes](harnesses.md#agents) show what each word becomes in each harness.
 - No other fields (such as `model`) are allowed, since harnesses name models differently.
 
 ### Skills: `skills/<name>/SKILL.md`
@@ -151,7 +151,7 @@ Review pull request $ARGUMENTS. Start with the tests.
 Point a scratch repo at your working copy; a local path works as a marketplace:
 
 ```sh
-cd /tmp/scratch && git init
+mkdir -p /tmp/scratch && cd /tmp/scratch && git init
 pluck init --harness claude,opencode,copilot --marketplace ~/code/your-plugins
 pluck install code-review@1.2.0
 ```

@@ -12,7 +12,9 @@ pluck never overwrites files you've edited, and never touches files it didn't in
 go install github.com/adamsaul314/pluck@latest
 ```
 
-You need Go 1.27+ and `git` on your `PATH`. pluck uses your normal git credentials (SSH keys, credential helpers) for private marketplaces.
+That works once the first release is published. Until then, build from a clone: `git clone https://github.com/adamsaul314/pluck && cd pluck && go install .`
+
+You need Go 1.27.4+ and `git` on your `PATH`. pluck uses your normal git credentials (SSH keys, credential helpers) for private marketplaces.
 
 ## Quick start
 
@@ -22,7 +24,7 @@ pluck init --harness claude,opencode --marketplace git@github.com:you/your-plugi
 pluck install code-review          # latest release
 pluck install test-writer@1.2.0    # an exact release
 pluck list
-git add pluck.lock .claude .opencode .mcp.json opencode.json && git commit -m "Add agents with pluck"
+git add -A && git commit -m "Add agents with pluck"   # pluck.lock plus the files it wrote
 ```
 
 Later:
@@ -37,7 +39,7 @@ To publish packages, see the [authoring guide](docs/authoring.md). The [harness 
 
 ## Commands
 
-Run every command from the repo root (where `pluck.lock` lives). Commands that change files accept `--dry-run`, which prints what would change and changes nothing.
+Run every command from the repo root (where `pluck.lock` lives). `install`, `update`, `remove`, `harness add` and `harness remove` accept `--dry-run`, which prints what would change and changes nothing.
 
 | Command | What it does |
 |---|---|
@@ -57,7 +59,7 @@ Run every command from the repo root (where `pluck.lock` lives). Commands that c
 |---|---|
 | `0` | Success. |
 | `1` | Unexpected error, including git and network failures (git's own message is shown). |
-| `2` | Something you can fix: bad arguments, an unknown package or version, an invalid package, a name already taken, a file pluck doesn't manage in the way, a moved tag, a malformed config file. Nothing is changed. |
+| `2` | Something you can fix: bad arguments, an unknown package or version, an invalid package, a name already taken, a file pluck doesn't manage in the way, a moved tag, a malformed config file. Nothing is changed, except during `update`, where only the blocked package is skipped and the others still update. |
 | `3` | Your own edits are in the way. `update`, `remove` and `harness remove` list them; re-run with `--force` to overwrite or delete them. During `update`, other packages still update. |
 
 ## How pluck keeps your repo safe
@@ -84,13 +86,17 @@ packages:
         sha: 3f9c2a…
         files:
             .claude/agents/reviewer.md: sha256:…
+            .claude/skills/review-pr/SKILL.md: sha256:…
             .claude/skills/review/SKILL.md: sha256:…
             .opencode/agents/reviewer.md: sha256:…
+            .opencode/commands/review-pr.md: sha256:…
         mcp:
             .mcp.json:
                 github: sha256:…
             opencode.json:
                 github: sha256:…
+        commands:
+            - review-pr
 created_configs:
     - opencode.json
 ```

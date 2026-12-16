@@ -1,0 +1,51 @@
+# pluck.yaml is strict: only name and description, and name must be the
+# package's folder name. Each failure exits 2 naming pluck.yaml.
+release market extra-v1.0.0 mismatch-v1.0.0 noname-v1.0.0 empty-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+
+exits 2 pluck install extra
+stderr 'pluck.yaml: unknown field "version": pluck.yaml allow only name, description'
+
+exits 2 pluck install mismatch
+stderr 'pluck.yaml: name "something-else" must match the package folder "mismatch"'
+
+exits 2 pluck install noname
+stderr 'pluck.yaml: name is required'
+
+exits 2 pluck install empty
+stderr 'nothing to install'
+
+! exists .claude
+
+-- repo/.keep --
+-- market/plugins/extra/pluck.yaml --
+name: extra
+description: x
+version: 1.0.0
+-- market/plugins/extra/skills/s/SKILL.md --
+---
+name: s
+description: S
+---
+S.
+-- market/plugins/mismatch/pluck.yaml --
+name: something-else
+description: x
+-- market/plugins/mismatch/skills/s/SKILL.md --
+---
+name: s
+description: S
+---
+S.
+-- market/plugins/noname/pluck.yaml --
+description: x
+-- market/plugins/noname/skills/s/SKILL.md --
+---
+name: s
+description: S
+---
+S.
+-- market/plugins/empty/pluck.yaml --
+name: empty
+description: x

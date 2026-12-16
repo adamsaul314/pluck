@@ -4,6 +4,8 @@ package plugin
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -48,6 +50,12 @@ func Load(name string, pkgFiles []files.File) (*Package, error) {
 			if err := decodeStrict(f.Data, &m, "pluck.yaml", "name, description"); err != nil {
 				return nil, fmt.Errorf("%s: %w", ManifestFile, err)
 			}
+			switch {
+			case m.Name == "":
+				return nil, fmt.Errorf("%s: name is required (the package folder name, %q)", ManifestFile, name)
+			case m.Name != name:
+				return nil, fmt.Errorf("%s: name %q must match the package folder %q", ManifestFile, m.Name, name)
+			}
 			pkg.Name, pkg.Description = m.Name, m.Description
 			hasManifest = true
 		case f.Path == MCPFile:
@@ -71,7 +79,7 @@ func Load(name string, pkgFiles []files.File) (*Package, error) {
 		case strings.HasPrefix(f.Path, "skills/"):
 			name, rest, ok := strings.Cut(strings.TrimPrefix(f.Path, "skills/"), "/")
 			if !ok {
-				continue
+				return nil, fmt.Errorf("%s: skills must be folders (skills/<name>/SKILL.md), not loose files", f.Path)
 			}
 			s, found := skills[name]
 			if !found {
@@ -79,6 +87,8 @@ func Load(name string, pkgFiles []files.File) (*Package, error) {
 				skills[name] = s
 			}
 			s.Files = append(s.Files, files.File{Path: rest, Data: f.Data, Executable: f.Executable})
+		default:
+			return nil, fmt.Errorf("%s: pluck can't install this; packages contain only pluck.yaml, agents/, skills/, commands/ and mcp.json", f.Path)
 		}
 	}
 	if !hasManifest {
@@ -92,7 +102,11 @@ func Load(name string, pkgFiles []files.File) (*Package, error) {
 			return nil, fmt.Errorf("command %q and skill %q share a name; harnesses that run commands as skills would install both in the same place, so rename one", c.Name, c.Name)
 		}
 	}
-	for _, s := range skills {
+	for _, skillName := range slices.Sorted(maps.Keys(skills)) {
+		s := skills[skillName]
+		if err := s.validate(); err != nil {
+			return nil, err
+		}
 		pkg.Skills = append(pkg.Skills, *s)
 	}
 	sort.Slice(pkg.Skills, func(i, j int) bool { return pkg.Skills[i].Name < pkg.Skills[j].Name })

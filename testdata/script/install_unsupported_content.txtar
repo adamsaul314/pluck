@@ -1,0 +1,66 @@
+# Anything pluck can't install is rejected rather than silently dropped, so
+# a partial install never looks complete.
+release market hooks-v1.0.0 lsp-v1.0.0 claude-plugin-v1.0.0 stray-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+
+exits 2 pluck install hooks
+stderr 'hooks/hooks.json: pluck can.t install this'
+stderr 'packages contain only pluck.yaml, agents/, skills/, commands/ and mcp.json'
+
+exits 2 pluck install lsp
+stderr '\.lsp\.json: pluck can.t install this'
+
+exits 2 pluck install claude-plugin
+stderr '\.claude-plugin/plugin\.json: pluck can.t install this'
+
+exits 2 pluck install stray
+stderr 'notes.txt: pluck can.t install this'
+
+! exists .claude
+
+-- repo/.keep --
+-- market/plugins/hooks/pluck.yaml --
+name: hooks
+description: x
+-- market/plugins/hooks/hooks/hooks.json --
+{"hooks": {}}
+-- market/plugins/hooks/skills/s/SKILL.md --
+---
+name: s
+description: S
+---
+S.
+-- market/plugins/lsp/pluck.yaml --
+name: lsp
+description: x
+-- market/plugins/lsp/.lsp.json --
+{}
+-- market/plugins/lsp/skills/s/SKILL.md --
+---
+name: s
+description: S
+---
+S.
+-- market/plugins/claude-plugin/pluck.yaml --
+name: claude-plugin
+description: x
+-- market/plugins/claude-plugin/.claude-plugin/plugin.json --
+{"name": "claude-plugin"}
+-- market/plugins/claude-plugin/skills/s/SKILL.md --
+---
+name: s
+description: S
+---
+S.
+-- market/plugins/stray/pluck.yaml --
+name: stray
+description: x
+-- market/plugins/stray/notes.txt --
+Notes.
+-- market/plugins/stray/skills/s/SKILL.md --
+---
+name: s
+description: S
+---
+S.

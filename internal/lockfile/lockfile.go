@@ -15,6 +15,8 @@ import (
 	"slices"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/adamsaul314/pluck/internal/mcpconfig"
 )
 
 // FileName is the lockfile's name at the repo root.
@@ -29,6 +31,9 @@ type Lock struct {
 	Marketplace string             `yaml:"marketplace"`
 	Harnesses   []string           `yaml:"harnesses"`
 	Packages    map[string]Package `yaml:"packages"`
+	// CreatedConfigs lists shared config files (such as .mcp.json) that
+	// pluck created, and so may delete once they hold nothing.
+	CreatedConfigs []string `yaml:"created_configs,omitempty"`
 }
 
 // Package records one installed package.
@@ -36,6 +41,9 @@ type Package struct {
 	Version string            `yaml:"version"`
 	SHA     string            `yaml:"sha"`
 	Files   map[string]string `yaml:"files"`
+	// MCP records the config entries the package owns: config file → server
+	// name → hash of the server's canonical JSON.
+	MCP map[string]map[string]string `yaml:"mcp,omitempty"`
 }
 
 // Status is how an installed package's files on disk compare with the
@@ -53,16 +61,41 @@ const (
 // their recorded hashes.
 func (p Package) Status(repoDir string) (Status, error) {
 	edited, missing, err := p.check(repoDir)
+	if err != nil {
+		return "", err
+	}
+	editedEntries, missingEntries, err := p.checkEntries(repoDir)
 	switch {
 	case err != nil:
 		return "", err
-	case len(missing) > 0:
+	case len(missing) > 0 || missingEntries:
 		return StatusMissing, nil
-	case len(edited) > 0:
+	case len(edited) > 0 || editedEntries:
 		return StatusModified, nil
 	default:
 		return StatusOK, nil
 	}
+}
+
+// checkEntries compares the config entries the package owns with what the
+// config files hold now. Only the entry's content counts, not its layout.
+func (p Package) checkEntries(repoDir string) (edited, missing bool, err error) {
+	for file, entries := range p.MCP {
+		servers, err := mcpconfig.ReadFile(repoDir, file)
+		if err != nil {
+			return false, false, err
+		}
+		for name, digest := range entries {
+			value, ok := servers[name]
+			switch {
+			case !ok:
+				missing = true
+			case Digest(value) != digest:
+				edited = true
+			}
+		}
+	}
+	return edited, missing, nil
 }
 
 // EditedFiles returns, sorted, the package's files under repoDir whose

@@ -9,7 +9,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/adamsaul314/pluck/internal/apply"
-	"github.com/adamsaul314/pluck/internal/files"
 	"github.com/adamsaul314/pluck/internal/harness"
 	"github.com/adamsaul314/pluck/internal/lockfile"
 	"github.com/adamsaul314/pluck/internal/marketplace"
@@ -59,7 +58,7 @@ func install(out io.Writer, arg string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	pl, err := plan.Sync(lock, name, repoDir, rendered, plan.Options{})
+	pl, err := plan.Sync(lock, name, repoDir, rendered.Files, rendered.Entries, plan.Options{})
 	if err != nil {
 		return err
 	}
@@ -74,28 +73,28 @@ func install(out io.Writer, arg string, dryRun bool) error {
 
 // fetchRelease resolves a request in the marketplace, loads the package and
 // renders it for the given harnesses.
-func fetchRelease(mp *marketplace.Marketplace, req marketplace.Request, harnesses []string) (marketplace.Release, []files.File, error) {
+func fetchRelease(mp *marketplace.Marketplace, req marketplace.Request, harnesses []string) (marketplace.Release, harness.Rendered, error) {
 	rel, err := mp.Resolve(req)
 	if marketplace.IsUserError(err) {
-		return marketplace.Release{}, nil, userErrorf("%v", err)
+		return marketplace.Release{}, harness.Rendered{}, userErrorf("%v", err)
 	} else if err != nil {
-		return marketplace.Release{}, nil, err
+		return marketplace.Release{}, harness.Rendered{}, err
 	}
 	pkgFiles, err := mp.ReadPackage(rel)
 	if err != nil {
-		return marketplace.Release{}, nil, err
+		return marketplace.Release{}, harness.Rendered{}, err
 	}
 	pkg, err := plugin.Load(rel.Package, pkgFiles)
 	if err != nil {
-		return marketplace.Release{}, nil, userErrorf("%s@%s is not a valid package: %v", rel.Package, rel.Version, err)
+		return marketplace.Release{}, harness.Rendered{}, userErrorf("%s@%s is not a valid package: %v", rel.Package, rel.Version, err)
 	}
 	declared, err := harness.Parse(harnesses)
 	if err != nil {
-		return marketplace.Release{}, nil, userErrorf("%s: %v", lockfile.FileName, err)
+		return marketplace.Release{}, harness.Rendered{}, userErrorf("%s: %v", lockfile.FileName, err)
 	}
 	rendered, err := harness.RenderAll(declared, pkg)
 	if err != nil {
-		return marketplace.Release{}, nil, err
+		return marketplace.Release{}, harness.Rendered{}, err
 	}
 	return rel, rendered, nil
 }

@@ -1,0 +1,51 @@
+# remove takes out only pluck's entries. It deletes .mcp.json only when the
+# file is left empty and pluck created it.
+release market gh-v1.0.0
+
+# The user's own servers and comments survive.
+cd shared
+exec pluck init --harness claude --marketplace ../market
+cp .mcp.json ../shared-before.json
+exec pluck install gh
+exec pluck remove gh
+cmp .mcp.json ../shared-before.json
+! grep '\.mcp\.json' pluck.lock
+
+# pluck created the file and it ends up empty: it goes.
+cd ../created
+exec pluck init --harness claude --marketplace ../market
+exec pluck install gh
+exists .mcp.json
+exec pluck remove gh
+! exists .mcp.json
+! grep created_configs pluck.lock
+
+# The user created the file, even if empty: it stays.
+cd ../user-empty
+exec pluck init --harness claude --marketplace ../market
+exec pluck install gh
+exec pluck remove gh
+exists .mcp.json
+! grep github .mcp.json
+
+-- shared/.mcp.json --
+{
+  // mine
+  "mcpServers": {
+    "mine": { "type": "stdio", "command": "my-server" }
+  }
+}
+-- created/.keep --
+-- user-empty/.mcp.json --
+{
+  "mcpServers": {}
+}
+-- market/plugins/gh/pluck.yaml --
+name: gh
+description: GitHub MCP
+-- market/plugins/gh/mcp.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://api.example.com/mcp" }
+  }
+}

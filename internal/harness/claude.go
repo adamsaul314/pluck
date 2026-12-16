@@ -4,28 +4,56 @@ import (
 	"path"
 
 	"github.com/adamsaul314/pluck/internal/files"
+	"github.com/adamsaul314/pluck/internal/mcpconfig"
 	"github.com/adamsaul314/pluck/internal/plugin"
 )
 
 // renderClaude renders a package for Claude Code (and Copilot CLI, which
 // reads the same files).
-func renderClaude(pkg *plugin.Package) ([]files.File, error) {
+func renderClaude(pkg *plugin.Package) (Rendered, error) {
 	out := sharedSkills(pkg)
 	for _, a := range pkg.Agents {
 		data, err := claudeAgent(a)
 		if err != nil {
-			return nil, err
+			return Rendered{}, err
 		}
 		out = append(out, files.File{Path: path.Join(".claude/agents", a.Name+".md"), Data: data})
 	}
 	for _, c := range pkg.Commands {
 		data, err := claudeCommand(c)
 		if err != nil {
-			return nil, err
+			return Rendered{}, err
 		}
 		out = append(out, files.File{Path: path.Join(".claude/skills", c.Name, "SKILL.md"), Data: data})
 	}
-	return out, nil
+	var entries []mcpconfig.Entry
+	for _, s := range pkg.MCPServers {
+		value, err := mcpconfig.Canonical(claudeMCPServer(s))
+		if err != nil {
+			return Rendered{}, err
+		}
+		entries = append(entries, mcpconfig.Entry{File: mcpconfig.ClaudeFile, Name: s.Name, Value: value})
+	}
+	return Rendered{Files: out, Entries: entries}, nil
+}
+
+// claudeMCPEntry is a server in .mcp.json's mcpServers. Copilot CLI reads
+// the same file and requires tools; "*" allows them all (ticket #2).
+type claudeMCPEntry struct {
+	Type    string            `json:"type"`
+	Command string            `json:"command,omitempty"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Tools   []string          `json:"tools"`
+}
+
+func claudeMCPServer(s plugin.MCPServer) claudeMCPEntry {
+	return claudeMCPEntry{
+		Type: s.Type, Command: s.Command, Args: s.Args, Env: s.Env,
+		URL: s.URL, Headers: s.Headers, Tools: []string{"*"},
+	}
 }
 
 // claudeTools maps each neutral tool word to Claude Code tool names.

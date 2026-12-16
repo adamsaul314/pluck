@@ -1,0 +1,46 @@
+harness: claude
+-- in/pluck.yaml --
+name: pkg
+description: Test package
+-- in/mcp.json --
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.example.com/mcp?org=a&team=b",
+      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" }
+    },
+    "everything": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything"],
+      "env": { "TOKEN": "${MY_TOKEN}" }
+    }
+  }
+}
+-- want/.mcp.json#everything --
+{
+  "args": [
+    "-y",
+    "@modelcontextprotocol/server-everything"
+  ],
+  "command": "npx",
+  "env": {
+    "TOKEN": "${MY_TOKEN}"
+  },
+  "tools": [
+    "*"
+  ],
+  "type": "stdio"
+}
+-- want/.mcp.json#github --
+{
+  "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+  },
+  "tools": [
+    "*"
+  ],
+  "type": "http",
+  "url": "https://api.example.com/mcp?org=a&team=b"
+}

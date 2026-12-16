@@ -1,0 +1,75 @@
+# Edge cases for editing the user's .mcp.json.
+release market gh-v1.0.0
+
+# The "pluck created it" record doesn't outlive the file: after the user
+# deletes a pluck-created .mcp.json and writes their own, pluck never
+# deletes theirs.
+cd stale
+exec pluck init --harness claude --marketplace ../market
+exec pluck install gh
+rm .mcp.json
+exec pluck remove gh
+! grep created_configs pluck.lock
+cp ../users-own.json .mcp.json
+exec pluck install gh
+exec pluck remove gh
+cmp .mcp.json ../users-own.json
+
+# Windows line endings stay Windows line endings, byte-for-byte for the
+# user's lines.
+cd ../crlf
+exec pluck init --harness claude --marketplace ../market
+crlf .mcp.json
+cp .mcp.json ../crlf-before.json
+exec pluck install gh
+grep '"mine": \{ "type": "stdio", "command": "my-server" \},\r$' .mcp.json
+! grep '[^\r]\n' .mcp.json
+exec pluck remove gh
+cmp .mcp.json ../crlf-before.json
+
+# A bare {} gets a tidy mcpServers block, and an empty one after remove.
+cd ../bare
+exec pluck init --harness claude --marketplace ../market
+exec pluck install gh
+grep '^  "mcpServers": \{$' .mcp.json
+grep '^    "github": \{$' .mcp.json
+exec pluck remove gh
+cmp .mcp.json ../bare-after.json
+
+# A malformed .mcp.json is the user's to fix: exit 2 with a next step.
+cd ../malformed
+exec pluck init --harness claude --marketplace ../market
+exits 2 pluck install gh
+stderr '\.mcp\.json: mcpServers must be a JSON object; fix the file and re-run'
+! stderr 'Go struct'
+
+-- users-own.json --
+{
+  // my own file now
+  "mcpServers": {}
+}
+-- bare-after.json --
+{
+  "mcpServers": {}
+}
+-- stale/.keep --
+-- crlf/.mcp.json --
+{
+  // mine
+  "mcpServers": {
+    "mine": { "type": "stdio", "command": "my-server" },
+  },
+}
+-- bare/.mcp.json --
+{}
+-- malformed/.mcp.json --
+{ "mcpServers": [] }
+-- market/plugins/gh/pluck.yaml --
+name: gh
+description: GitHub MCP
+-- market/plugins/gh/mcp.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://api.example.com/mcp" }
+  }
+}

@@ -1,0 +1,115 @@
+# Invalid MCP server definitions are rejected at install (exit 2), naming
+# mcp.json, the server and the problem; nothing is written.
+release market bare-dollar-v1.0.0 trailing-v1.0.0 no-type-v1.0.0 bad-type-v1.0.0 no-command-v1.0.0 stdio-url-v1.0.0 no-url-v1.0.0 http-command-v1.0.0 default-var-v1.0.0 extra-field-v1.0.0 bad-name-v1.0.0 not-json-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+
+exits 2 pluck install no-type
+stderr 'mcp.json'
+stderr 'server s: type is required: use \"stdio\" or \"http\"'
+
+exits 2 pluck install bad-type
+stderr 'mcp.json'
+stderr 'server s: type must be \"stdio\" or \"http\", not \"ws\"'
+
+exits 2 pluck install no-command
+stderr 'mcp.json'
+stderr 'server s: stdio servers need a command'
+
+exits 2 pluck install stdio-url
+stderr 'mcp.json'
+stderr 'server s: stdio servers use command, args and env, not url or headers'
+
+exits 2 pluck install no-url
+stderr 'mcp.json'
+stderr 'server s: http servers need a url'
+
+exits 2 pluck install http-command
+stderr 'mcp.json'
+stderr 'server s: http servers use url and headers, not command, args or env'
+
+exits 2 pluck install default-var
+stderr 'mcp.json'
+stderr 'server s: \"\$\{T:-abc\}\" isn.t portable: use a plain \$\{VAR\} placeholder'
+
+exits 2 pluck install extra-field
+stderr 'mcp.json'
+stderr 'unknown field \"timeout\"'
+
+exits 2 pluck install bad-name
+stderr 'mcp.json'
+stderr 'server \"My_Server\": invalid name'
+
+exits 2 pluck install not-json
+stderr 'mcp.json'
+stderr 'mcp.json: .*JSON'
+
+exits 2 pluck install bare-dollar
+stderr 'server s: "\$TOKEN" isn.t portable: write it as \$\{TOKEN\}'
+
+exits 2 pluck install trailing
+stderr 'mcp.json: unexpected content after the JSON object'
+
+! exists .mcp.json
+
+-- repo/.keep --
+-- market/plugins/bare-dollar/pluck.yaml --
+name: bare-dollar
+description: x
+-- market/plugins/bare-dollar/mcp.json --
+{"mcpServers":{"s":{"type":"stdio","command":"x","env":{"T":"$TOKEN"}}}}
+-- market/plugins/trailing/pluck.yaml --
+name: trailing
+description: x
+-- market/plugins/trailing/mcp.json --
+{"mcpServers":{"s":{"type":"stdio","command":"x"}}} {"extra": true}
+-- market/plugins/no-type/pluck.yaml --
+name: no-type
+description: x
+-- market/plugins/no-type/mcp.json --
+{"mcpServers":{"s":{"command":"x"}}}
+-- market/plugins/bad-type/pluck.yaml --
+name: bad-type
+description: x
+-- market/plugins/bad-type/mcp.json --
+{"mcpServers":{"s":{"type":"ws","url":"wss://x"}}}
+-- market/plugins/no-command/pluck.yaml --
+name: no-command
+description: x
+-- market/plugins/no-command/mcp.json --
+{"mcpServers":{"s":{"type":"stdio","args":["a"]}}}
+-- market/plugins/stdio-url/pluck.yaml --
+name: stdio-url
+description: x
+-- market/plugins/stdio-url/mcp.json --
+{"mcpServers":{"s":{"type":"stdio","command":"x","url":"https://x"}}}
+-- market/plugins/no-url/pluck.yaml --
+name: no-url
+description: x
+-- market/plugins/no-url/mcp.json --
+{"mcpServers":{"s":{"type":"http"}}}
+-- market/plugins/http-command/pluck.yaml --
+name: http-command
+description: x
+-- market/plugins/http-command/mcp.json --
+{"mcpServers":{"s":{"type":"http","url":"https://x","command":"x"}}}
+-- market/plugins/default-var/pluck.yaml --
+name: default-var
+description: x
+-- market/plugins/default-var/mcp.json --
+{"mcpServers":{"s":{"type":"stdio","command":"x","env":{"T":"${T:-abc}"}}}}
+-- market/plugins/extra-field/pluck.yaml --
+name: extra-field
+description: x
+-- market/plugins/extra-field/mcp.json --
+{"mcpServers":{"s":{"type":"stdio","command":"x","timeout":5}}}
+-- market/plugins/bad-name/pluck.yaml --
+name: bad-name
+description: x
+-- market/plugins/bad-name/mcp.json --
+{"mcpServers":{"My_Server":{"type":"stdio","command":"x"}}}
+-- market/plugins/not-json/pluck.yaml --
+name: not-json
+description: x
+-- market/plugins/not-json/mcp.json --
+{"mcpServers": {

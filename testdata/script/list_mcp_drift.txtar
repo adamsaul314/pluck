@@ -1,0 +1,48 @@
+# list notices hand edits to pluck-owned MCP entries: an edited entry makes
+# the package "modified", a deleted one "missing". Formatting-only changes
+# don't count.
+release market gh-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install gh
+exec pluck list
+stdout '^gh +1.0.0 +ok$'
+
+# Reformatting the whole file is not an edit.
+cp ../reformatted.json .mcp.json
+exec pluck list
+stdout '^gh +1.0.0 +ok$'
+
+cp ../edited.json .mcp.json
+exec pluck list
+stdout '^gh +1.0.0 +modified$'
+
+cp ../deleted.json .mcp.json
+exec pluck list
+stdout '^gh +1.0.0 +missing$'
+
+-- reformatted.json --
+{
+  // added a comment
+  "mcpServers": {"github": {"url": "https://api.example.com/mcp", "type": "http", "tools": ["*"]}}
+}
+-- edited.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://my-proxy.example.com/mcp", "tools": ["*"] }
+  }
+}
+-- deleted.json --
+{
+  "mcpServers": {}
+}
+-- repo/.keep --
+-- market/plugins/gh/pluck.yaml --
+name: gh
+description: GitHub MCP
+-- market/plugins/gh/mcp.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://api.example.com/mcp" }
+  }
+}

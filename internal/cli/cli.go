@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/adamsaul314/pluck/internal/lockfile"
+	"github.com/adamsaul314/pluck/internal/mcpconfig"
 	"github.com/adamsaul314/pluck/internal/plan"
 )
 
@@ -74,6 +75,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if errors.As(err, &ce) {
 		return conflictExitCode(ce)
 	}
+	if errors.Is(err, mcpconfig.ErrInvalid) {
+		return exitUser
+	}
 	return exitUnexpected
 }
 
@@ -98,5 +102,12 @@ func printPlan(out io.Writer, pl plan.Plan) {
 	}
 	for _, p := range pl.Deletes {
 		_, _ = fmt.Fprintf(out, "  delete %s\n", p)
+	}
+	for _, e := range pl.Entries {
+		verb := "set"
+		if e.Value == nil {
+			verb = "remove"
+		}
+		_, _ = fmt.Fprintf(out, "  %s server %s in %s\n", verb, e.Name, e.File)
 	}
 }

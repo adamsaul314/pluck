@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/rogpeppe/go-internal v1.16.0
 	github.com/spf13/cobra v1.10.2
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	golang.org/x/mod v0.44.0
 	gopkg.in/yaml.v3 v3.0.1
 )

@@ -1,0 +1,46 @@
+# Installing a package's MCP server merges it into .mcp.json, keeping the
+# user's comments and servers byte-for-byte, and records the entry it owns.
+# With no .mcp.json, pluck creates one and remembers that it did.
+release market gh-v1.0.0
+
+cd existing
+exec pluck init --harness claude --marketplace ../market
+exec pluck install gh
+grep -count=1 '^  // my servers$' .mcp.json
+grep -count=1 '^    "mine": { "type": "stdio", "command": "my-server" }, // keep me$' .mcp.json
+grep '"github"' .mcp.json
+grep '"url": "https://api.example.com/mcp"' .mcp.json
+grep '"tools"' .mcp.json
+grep '^            \.mcp\.json:$' pluck.lock
+grep '^                github: sha256:[0-9a-f]{64}$' pluck.lock
+! grep created_configs pluck.lock
+
+cd ../fresh
+exec pluck init --harness claude --marketplace ../market
+exec pluck install gh
+exists .mcp.json
+grep '"github"' .mcp.json
+grep -count=1 '^created_configs:$' pluck.lock
+grep '^    - \.mcp\.json$' pluck.lock
+
+-- existing/.mcp.json --
+{
+  // my servers
+  "mcpServers": {
+    "mine": { "type": "stdio", "command": "my-server" }, // keep me
+  },
+}
+-- fresh/.keep --
+-- market/plugins/gh/pluck.yaml --
+name: gh
+description: GitHub MCP
+-- market/plugins/gh/mcp.json --
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" }
+    }
+  }
+}

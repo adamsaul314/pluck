@@ -1,23 +1,30 @@
 package plugin
 
-import "fmt"
+import (
+	"fmt"
+
+	"gopkg.in/yaml.v3"
+)
 
 // skillFile is the file every Agent Skills folder must contain.
 const skillFile = "SKILL.md"
 
 type skillFrontmatter struct {
-	Name                   string `yaml:"name"`
-	Description            string `yaml:"description"`
-	DisableModelInvocation *bool  `yaml:"disable-model-invocation"`
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	// DisableModelInvocation is only checked, never used: the skill is
+	// copied verbatim, so the value must already be a literal true or false
+	// every harness reads the same way.
+	DisableModelInvocation yaml.Node `yaml:"disable-model-invocation"`
 }
 
-// validate checks a skill folder against the Agent Skills spec, limited to
-// the frontmatter fields every harness honours. The skill is still copied
-// verbatim; only its SKILL.md frontmatter is read.
-func (s Skill) validate() error {
+// checkSkillFolder validates a skill folder against the Agent Skills spec,
+// limited to the frontmatter fields every harness honours, by reading its
+// SKILL.md. The skill itself is still copied verbatim.
+func (s Skill) checkSkillFolder() error {
 	dir := "skills/" + s.Name
-	if !ValidName(s.Name) {
-		return fmt.Errorf("%s: invalid name %q: rename the folder using lowercase letters, digits and single hyphens", dir, s.Name)
+	if err := requireValidName(dir, s.Name, "rename the folder"); err != nil {
+		return err
 	}
 	var data []byte
 	for _, f := range s.Files {
@@ -29,16 +36,16 @@ func (s Skill) validate() error {
 		return fmt.Errorf("%s: missing %s", dir, skillFile)
 	}
 	path := dir + "/" + skillFile
-	front, _, err := splitFrontmatter(data)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
 	var fm skillFrontmatter
-	if err := decodeStrict(front, &fm, "skills", "name, description, disable-model-invocation"); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+	if _, err := parseFrontmatter(path, data, &fm, "skills", "name, description, disable-model-invocation"); err != nil {
+		return err
 	}
-	if fm.Name != s.Name {
-		return fmt.Errorf("%s: name %q must match the folder name %q", path, fm.Name, s.Name)
+	if err := requireSameName(path, fm.Name, "folder name", s.Name); err != nil {
+		return err
+	}
+	if dmi := fm.DisableModelInvocation; dmi.Kind != 0 &&
+		(dmi.Kind != yaml.ScalarNode || dmi.Tag != "!!bool" || (dmi.Value != "true" && dmi.Value != "false")) {
+		return fmt.Errorf("%s: disable-model-invocation must be true or false, not %q", path, dmi.Value)
 	}
 	return requireDescription(path, fm.Description)
 }

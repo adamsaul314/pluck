@@ -78,8 +78,8 @@ func loadMCP(data []byte) ([]MCPServer, error) {
 
 // validate checks a server uses only what every harness can express.
 func (s MCPServer) validate() error {
-	if !ValidName(s.Name) {
-		return fmt.Errorf("server %q: invalid name: use lowercase letters, digits and single hyphens", s.Name)
+	if err := requireValidName(fmt.Sprintf("server %q", s.Name), s.Name, "rename the server"); err != nil {
+		return err
 	}
 	hasLocal := s.Command != "" || s.Args != nil || s.Env != nil
 	hasRemote := s.URL != "" || s.Headers != nil

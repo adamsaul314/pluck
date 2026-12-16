@@ -1,0 +1,36 @@
+# Documentation at a package's root and placeholder/system files anywhere
+# are allowed and never installed.
+release market tidy-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install tidy
+exists .claude/skills/s/SKILL.md
+exists .claude/skills/s/scripts/run.sh
+! exists .claude/skills/s/.DS_Store
+! exists .claude/agents/.gitkeep
+! exists README.md
+! grep 'README\|LICENSE\|CHANGELOG\|gitkeep\|DS_Store' pluck.lock
+
+-- repo/.keep --
+-- market/plugins/tidy/pluck.yaml --
+name: tidy
+description: Tidy package
+-- market/plugins/tidy/README.md --
+# Tidy
+-- market/plugins/tidy/LICENSE --
+MIT
+-- market/plugins/tidy/CHANGELOG.md --
+## 1.0.0
+-- market/plugins/tidy/agents/.gitkeep --
+-- market/plugins/tidy/skills/.gitkeep --
+-- market/plugins/tidy/skills/s/.DS_Store --
+junk
+-- market/plugins/tidy/skills/s/SKILL.md --
+---
+name: s
+description: S
+---
+S.
+-- market/plugins/tidy/skills/s/scripts/run.sh --
+#!/bin/sh
+echo run

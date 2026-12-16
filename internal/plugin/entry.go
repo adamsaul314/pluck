@@ -16,14 +16,22 @@ func parseEntry(f files.File, dir string, fm any, allowed string) (stem string, 
 	if !ok || strings.Contains(stem, "/") {
 		return "", nil, fmt.Errorf("%s: %s must be .md files directly inside %s/", f.Path, dir, dir)
 	}
-	front, body, err := splitFrontmatter(f.Data)
+	body, err = parseFrontmatter(f.Path, f.Data, fm, dir, allowed)
+	return stem, body, err
+}
+
+// parseFrontmatter splits a Markdown file's frontmatter from its body and
+// decodes it strictly into fm, allowing only the listed fields of kind
+// (agents, commands, skills). Errors are prefixed with path.
+func parseFrontmatter(path string, data []byte, fm any, kind, allowed string) ([]byte, error) {
+	front, body, err := splitFrontmatter(data)
 	if err != nil {
-		return "", nil, fmt.Errorf("%s: %w", f.Path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if err := decodeStrict(front, fm, dir, allowed); err != nil {
-		return "", nil, fmt.Errorf("%s: %w", f.Path, err)
+	if err := decodeStrict(front, fm, kind, allowed); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return stem, body, nil
+	return body, nil
 }
 
 // requireDescription fails if an entry has no description.

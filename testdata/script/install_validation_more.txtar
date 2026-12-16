@@ -1,0 +1,94 @@
+# More package validation cases (exit 2 each).
+release market lead-hyphen-v1.0.0 trail-hyphen-v1.0.0 double-hyphen-v1.0.0 too-long-v1.0.0 dmi-string-v1.0.0 dmi-word-v1.0.0 no-pkg-desc-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+
+exits 2 pluck install lead-hyphen
+stderr 'skills/-a: invalid name'
+
+exits 2 pluck install trail-hyphen
+stderr 'skills/a-: invalid name'
+
+exits 2 pluck install double-hyphen
+stderr 'skills/a--b: invalid name'
+
+exits 2 pluck install too-long
+stderr 'invalid name .*at most 64'
+
+exits 2 pluck install dmi-string
+stderr 'skills/s/SKILL.md: disable-model-invocation must be true or false'
+
+exits 2 pluck install dmi-word
+stderr 'skills/s/SKILL.md: disable-model-invocation must be true or false'
+
+exits 2 pluck install no-pkg-desc
+stderr 'pluck.yaml: description is required'
+
+! exists .claude
+
+-- repo/.keep --
+-- market/plugins/lead-hyphen/pluck.yaml --
+name: lead-hyphen
+description: x
+-- market/plugins/lead-hyphen/skills/-a/SKILL.md --
+---
+name: -a
+description: S
+---
+S.
+-- market/plugins/trail-hyphen/pluck.yaml --
+name: trail-hyphen
+description: x
+-- market/plugins/trail-hyphen/skills/a-/SKILL.md --
+---
+name: a-
+description: S
+---
+S.
+-- market/plugins/double-hyphen/pluck.yaml --
+name: double-hyphen
+description: x
+-- market/plugins/double-hyphen/skills/a--b/SKILL.md --
+---
+name: a--b
+description: S
+---
+S.
+-- market/plugins/too-long/pluck.yaml --
+name: too-long
+description: x
+-- market/plugins/too-long/skills/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/SKILL.md --
+---
+name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+description: S
+---
+S.
+-- market/plugins/dmi-string/pluck.yaml --
+name: dmi-string
+description: x
+-- market/plugins/dmi-string/skills/s/SKILL.md --
+---
+name: s
+description: S
+disable-model-invocation: "yes"
+---
+S.
+-- market/plugins/dmi-word/pluck.yaml --
+name: dmi-word
+description: x
+-- market/plugins/dmi-word/skills/s/SKILL.md --
+---
+name: s
+description: S
+disable-model-invocation: maybe
+---
+S.
+-- market/plugins/no-pkg-desc/pluck.yaml --
+name: no-pkg-desc
+description:
+-- market/plugins/no-pkg-desc/skills/s/SKILL.md --
+---
+name: s
+description: S
+---
+S.

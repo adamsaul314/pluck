@@ -1,0 +1,27 @@
+# A package's command installs as a user-invoked skill for Claude and
+# Copilot, and remove takes it away again.
+release market greetings-v1.0.0
+cd repo
+exec pluck init --harness claude,copilot --marketplace ../market
+exec pluck install greetings
+cmp .claude/skills/greet/SKILL.md ../want.md
+grep '\.claude/skills/greet/SKILL.md: sha256:' pluck.lock
+exec pluck remove greetings
+! exists .claude/skills/greet
+
+-- want.md --
+---
+name: greet
+description: Greets someone by name
+disable-model-invocation: true
+---
+Say hello to $ARGUMENTS.
+-- market/plugins/greetings/pluck.yaml --
+name: greetings
+description: Greetings
+-- market/plugins/greetings/commands/greet.md --
+---
+description: Greets someone by name
+---
+Say hello to $ARGUMENTS.
+-- repo/.keep --

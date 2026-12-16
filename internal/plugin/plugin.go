@@ -19,6 +19,7 @@ type Package struct {
 	Description string
 	Skills      []Skill
 	Agents      []Agent
+	Commands    []Command
 }
 
 // Skill is an Agent Skills folder: SKILL.md plus any supporting files.
@@ -54,6 +55,12 @@ func Load(name string, pkgFiles []files.File) (*Package, error) {
 				return nil, err
 			}
 			pkg.Agents = append(pkg.Agents, agent)
+		case strings.HasPrefix(f.Path, "commands/"):
+			cmd, err := loadCommand(f)
+			if err != nil {
+				return nil, err
+			}
+			pkg.Commands = append(pkg.Commands, cmd)
 		case strings.HasPrefix(f.Path, "skills/"):
 			name, rest, ok := strings.Cut(strings.TrimPrefix(f.Path, "skills/"), "/")
 			if !ok {
@@ -70,13 +77,19 @@ func Load(name string, pkgFiles []files.File) (*Package, error) {
 	if !hasManifest {
 		return nil, fmt.Errorf("plugins/%s/%s not found", name, ManifestFile)
 	}
-	if len(skills) == 0 && len(pkg.Agents) == 0 {
-		return nil, fmt.Errorf("package %s has nothing to install: no skills or agents", name)
+	if len(skills) == 0 && len(pkg.Agents) == 0 && len(pkg.Commands) == 0 {
+		return nil, fmt.Errorf("package %s has nothing to install: no skills, agents or commands", name)
+	}
+	for _, c := range pkg.Commands {
+		if _, clash := skills[c.Name]; clash {
+			return nil, fmt.Errorf("command %q and skill %q share a name; both would install as .claude/skills/%s/, so rename one", c.Name, c.Name, c.Name)
+		}
 	}
 	for _, s := range skills {
 		pkg.Skills = append(pkg.Skills, *s)
 	}
 	sort.Slice(pkg.Skills, func(i, j int) bool { return pkg.Skills[i].Name < pkg.Skills[j].Name })
 	sort.Slice(pkg.Agents, func(i, j int) bool { return pkg.Agents[i].Name < pkg.Agents[j].Name })
+	sort.Slice(pkg.Commands, func(i, j int) bool { return pkg.Commands[i].Name < pkg.Commands[j].Name })
 	return &pkg, nil
 }

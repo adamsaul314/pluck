@@ -111,7 +111,26 @@ func renderClaude(pkg *plugin.Package) ([]files.File, error) {
 		}
 		out = append(out, files.File{Path: path.Join(".claude/agents", a.Name+".md"), Data: data})
 	}
+	for _, c := range pkg.Commands {
+		data, err := withFrontmatter(claudeCommandFrontmatter{
+			Name:                   c.Name,
+			Description:            c.Description,
+			DisableModelInvocation: true,
+		}, c.Prompt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, files.File{Path: path.Join(".claude/skills", c.Name, "SKILL.md"), Data: data})
+	}
 	return out, nil
+}
+
+// claudeCommandFrontmatter renders a command as a skill only the user can
+// invoke (as /<name>); Copilot CLI reads it the same way (ticket #2).
+type claudeCommandFrontmatter struct {
+	Name                   string `yaml:"name"`
+	Description            string `yaml:"description"`
+	DisableModelInvocation bool   `yaml:"disable-model-invocation"`
 }
 
 // claudeTools maps each neutral tool word to Claude Code tool names.

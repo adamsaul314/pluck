@@ -1,0 +1,32 @@
+# install <pkg>@<version> installs exactly that release, not the latest.
+release market code-review-v1.2.0
+cp v1_3.md market/plugins/code-review/skills/review/SKILL.md
+release market code-review-v1.3.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install code-review@1.2.0
+cmp .claude/skills/review/SKILL.md ../v1_2.md
+grep '^        version: 1.2.0$' pluck.lock
+
+-- v1_2.md --
+---
+name: review
+description: Review 1.2.0
+---
+Old.
+-- v1_3.md --
+---
+name: review
+description: Review 1.3.0
+---
+New.
+-- market/plugins/code-review/pluck.yaml --
+name: code-review
+description: Review
+-- market/plugins/code-review/skills/review/SKILL.md --
+---
+name: review
+description: Review 1.2.0
+---
+Old.
+-- repo/.keep --

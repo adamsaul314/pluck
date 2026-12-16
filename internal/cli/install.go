@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -19,7 +20,7 @@ import (
 func newInstallCmd() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use:   "install <package>",
+		Use:   "install <package>[@<version>]",
 		Short: "Install a package from the marketplace for every declared harness",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -30,7 +31,8 @@ func newInstallCmd() *cobra.Command {
 	return cmd
 }
 
-func install(out io.Writer, name string, dryRun bool) error {
+func install(out io.Writer, request string, dryRun bool) error {
+	name, version, pinned := strings.Cut(request, "@")
 	lock, err := readLock()
 	if err != nil {
 		return err
@@ -43,11 +45,20 @@ func install(out io.Writer, name string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	rel, err := mp.Latest(name)
-	if errors.Is(err, marketplace.ErrNoRelease) {
-		return userErrorf("%v", err)
-	} else if err != nil {
-		return err
+	if installed, ok := lock.Packages[name]; ok {
+		if _, err := mp.Locked(name, installed.Version, installed.SHA); err != nil {
+			return marketplaceError(err)
+		}
+		return userErrorf("%s is already installed at %s; use `pluck update %s` to change version", name, installed.Version, name)
+	}
+	var rel marketplace.Release
+	if pinned {
+		rel, err = mp.Version(name, version)
+	} else {
+		rel, err = mp.Latest(name)
+	}
+	if err != nil {
+		return marketplaceError(err)
 	}
 	pkgFiles, err := mp.ReadPackage(rel)
 	if err != nil {
@@ -73,4 +84,20 @@ func install(out io.Writer, name string, dryRun bool) error {
 	}
 	lock.Packages[name] = lockfile.Package{Version: rel.Version, SHA: rel.SHA, Files: hashes}
 	return apply.Apply(repoDir, pl, lock)
+}
+
+// marketplaceError turns the marketplace's "you asked for something that
+// isn't there" errors into user errors (exit 2).
+func marketplaceError(err error) error {
+	for _, target := range []error{
+		marketplace.ErrUnknownPackage,
+		marketplace.ErrNoRelease,
+		marketplace.ErrNoVersion,
+		marketplace.ErrTagMoved,
+	} {
+		if errors.Is(err, target) {
+			return userErrorf("%v", err)
+		}
+	}
+	return err
 }

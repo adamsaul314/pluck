@@ -1,0 +1,20 @@
+# A package the marketplace has never heard of fails clearly.
+release market tools-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exits 2 pluck install ghost
+stderr 'ghost is not in the marketplace'
+exits 2 pluck install ghost@1.0.0
+stderr 'ghost is not in the marketplace'
+! exists .claude
+
+-- market/plugins/tools/pluck.yaml --
+name: tools
+description: Tools
+-- market/plugins/tools/skills/lint/SKILL.md --
+---
+name: lint
+description: Lint
+---
+Lint.
+-- repo/.keep --

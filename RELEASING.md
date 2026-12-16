@@ -2,17 +2,11 @@
 
 Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which:
 
-1. runs `go test ./...` and `golangci-lint`;
-2. runs GoReleaser ([`.goreleaser.yaml`](.goreleaser.yaml)): builds `pluck` for macOS and Linux on amd64 and arm64 with the version stamped in (`pluck --version`), creates the GitHub release with the archives and checksums, and pushes a Homebrew cask to [`adamsaul314/homebrew-tap`](https://github.com/adamsaul314/homebrew-tap);
+1. a `test` job (read-only) checks `go.mod` is tidy, runs `go test ./...` and `golangci-lint`;
+2. a `release` job runs GoReleaser ([`.goreleaser.yaml`](.goreleaser.yaml)): builds `pluck` for macOS and Linux on amd64 and arm64 with the version stamped in (`pluck --version`), creates the GitHub release with the archives and checksums, and pushes a Homebrew cask to [`adamsaul314/homebrew-tap`](https://github.com/adamsaul314/homebrew-tap);
 3. builds and publishes the npm packages ([`npm/build.mjs`](npm/build.mjs), [`npm/publish.sh`](npm/publish.sh)): `@adamsaul314/pluck-<os>-<cpu>` for each platform, then `@adamsaul314/pluck`, with provenance.
 
-Users then install with:
-
-```sh
-brew install adamsaul314/tap/pluck   # macOS and Linux
-npm install -g @adamsaul314/pluck    # any machine with Node 18+
-go install github.com/adamsaul314/pluck@latest
-```
+Users then install as the [README](README.md#install) describes. Homebrew gets a *cask* rather than a formula: GoReleaser deprecated formulas, and casks install on Linux as well as macOS with current Homebrew.
 
 ## One-time setup
 
@@ -29,9 +23,11 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Watch the `release` workflow. Tags with a prerelease suffix (`v0.2.0-beta.1`) publish to npm under the `next` dist-tag, so `npm install @adamsaul314/pluck` keeps installing the latest stable release.
+Watch the `release` workflow.
 
-A published npm version can never be reused, so if a release goes wrong after npm publishing, fix forward with a new patch version.
+**Prereleases.** A tag with a prerelease suffix (`v0.2.0-beta.1`) becomes a GitHub *prerelease*, doesn't update the Homebrew cask, and publishes to npm under the `next` dist-tag, so every stable channel keeps the latest stable release.
+
+**If a run fails,** re-run it: GoReleaser replaces any release assets it already uploaded, and `npm/publish.sh` skips packages already published at that version. A published npm version can never be changed or reused, so if what was published is wrong, fix forward with a new patch version.
 
 ## Trying a release locally
 

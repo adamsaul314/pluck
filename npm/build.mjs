@@ -6,20 +6,27 @@
 // One package per platform (@adamsaul314/pluck-<os>-<cpu>) holds that
 // platform's binary and declares os/cpu, so npm installs only the matching
 // one. The main package (@adamsaul314/pluck) lists them as
-// optionalDependencies and ships a small launcher that runs the installed
-// binary. There is no postinstall script and nothing is downloaded.
+// optionalDependencies and ships pluck.js, which runs the installed binary.
+// There is no postinstall script and nothing is downloaded.
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const [version, dist = "dist", out = join(dist, "npm")] = process.argv.slice(2);
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, "..");
+const [version, dist = join(repo, "dist"), out = join(dist, "npm")] = process.argv.slice(2);
 if (!version || version.startsWith("v")) {
-  console.error("usage: node npm/build.mjs <version without v> [dist-dir] [out-dir]");
-  process.exit(2);
+  fail("usage: node npm/build.mjs <version without v> [dist-dir] [out-dir]", 2);
 }
 
 const scope = "@adamsaul314";
-const os = { linux: "linux", darwin: "darwin" };
-const cpu = { amd64: "x64", arm64: "arm64" };
+// GoReleaser target → npm os/cpu. Every target must be built for a release.
+const targets = [
+  { goos: "linux", goarch: "amd64", npmOS: "linux", npmCPU: "x64" },
+  { goos: "linux", goarch: "arm64", npmOS: "linux", npmCPU: "arm64" },
+  { goos: "darwin", goarch: "amd64", npmOS: "darwin", npmCPU: "x64" },
+  { goos: "darwin", goarch: "arm64", npmOS: "darwin", npmCPU: "arm64" },
+];
 const common = {
   version,
   license: "MIT",
@@ -27,64 +34,41 @@ const common = {
   repository: { type: "git", url: "git+https://github.com/adamsaul314/pluck.git" },
 };
 
-const binaries = JSON.parse(readFileSync(join(dist, "artifacts.json"), "utf8"))
-  .filter((a) => a.type === "Binary" && os[a.goos] && cpu[a.goarch]);
-if (binaries.length === 0) {
-  console.error(`no binaries found in ${dist}/artifacts.json; run goreleaser first`);
-  process.exit(1);
-}
-
+const artifacts = JSON.parse(readFileSync(join(dist, "artifacts.json"), "utf8"));
 rmSync(out, { recursive: true, force: true });
-const platforms = [];
-for (const b of binaries) {
-  const name = `${scope}/pluck-${os[b.goos]}-${cpu[b.goarch]}`;
-  const dir = join(out, `pluck-${os[b.goos]}-${cpu[b.goarch]}`);
+const platforms = targets.map((t) => {
+  const binary = artifacts.find((a) => a.type === "Binary" && a.goos === t.goos && a.goarch === t.goarch);
+  if (!binary) fail(`no ${t.goos}/${t.goarch} binary in ${dist}/artifacts.json; run goreleaser first`, 1);
+  const pkg = `${scope}/pluck-${t.npmOS}-${t.npmCPU}`;
+  const dir = join(out, `pluck-${t.npmOS}-${t.npmCPU}`);
   mkdirSync(join(dir, "bin"), { recursive: true });
-  copyFileSync(b.path, join(dir, "bin", "pluck"));
+  copyFileSync(resolve(repo, binary.path), join(dir, "bin", "pluck"));
   chmodSync(join(dir, "bin", "pluck"), 0o755);
   writeJSON(join(dir, "package.json"), {
-    name,
+    name: pkg,
     ...common,
-    description: `The pluck binary for ${os[b.goos]} ${cpu[b.goarch]}. Install @adamsaul314/pluck instead.`,
-    os: [os[b.goos]],
-    cpu: [cpu[b.goarch]],
+    description: `The pluck binary for ${t.npmOS} ${t.npmCPU}. Install ${scope}/pluck instead.`,
+    os: [t.npmOS],
+    cpu: [t.npmCPU],
     files: ["bin/pluck"],
     preferUnplugged: true,
   });
-  platforms.push(name);
-}
+  return { package: pkg, npmOS: t.npmOS, npmCPU: t.npmCPU };
+});
 
 const main = join(out, "pluck");
 mkdirSync(join(main, "bin"), { recursive: true });
-writeFileSync(join(main, "bin", "pluck.js"), `#!/usr/bin/env node
-// Runs the pluck binary from the platform package npm installed alongside.
-const { spawnSync } = require("node:child_process");
-const os = { linux: "linux", darwin: "darwin" }[process.platform];
-const cpu = { x64: "x64", arm64: "arm64" }[process.arch];
-let binary;
-try {
-  binary = require.resolve(\`${scope}/pluck-\${os}-\${cpu}/bin/pluck\`);
-} catch {
-  console.error(\`pluck: no binary for \${process.platform} \${process.arch}. pluck supports macOS and Linux on x64 and arm64; \` +
-    "if you are on one of those, reinstall without --omit=optional.");
-  process.exit(1);
-}
-const result = spawnSync(binary, process.argv.slice(2), { stdio: "inherit" });
-if (result.error) {
-  console.error(\`pluck: \${result.error.message}\`);
-  process.exit(1);
-}
-process.exit(result.status ?? 1);
-`);
+copyFileSync(join(here, "pluck.js"), join(main, "bin", "pluck.js"));
 chmodSync(join(main, "bin", "pluck.js"), 0o755);
-copyFileSync("README.md", join(main, "README.md"));
+writeJSON(join(main, "bin", "platforms.json"), { platforms });
+copyFileSync(join(repo, "README.md"), join(main, "README.md"));
 writeJSON(join(main, "package.json"), {
   name: `${scope}/pluck`,
   ...common,
   description: "Install versioned agents, skills, commands and MCP servers for Claude Code, OpenCode and Copilot CLI",
   bin: { pluck: "bin/pluck.js" },
-  files: ["bin/pluck.js", "README.md"],
-  optionalDependencies: Object.fromEntries(platforms.sort().map((p) => [p, version])),
+  files: ["bin/pluck.js", "bin/platforms.json", "README.md"],
+  optionalDependencies: Object.fromEntries(platforms.map((p) => [p.package, version])),
   engines: { node: ">=18" },
 });
 
@@ -92,4 +76,9 @@ console.log(`built ${platforms.length + 1} npm packages in ${out}`);
 
 function writeJSON(path, value) {
   writeFileSync(path, JSON.stringify(value, null, 2) + "\n");
+}
+
+function fail(message, code) {
+  console.error(message);
+  process.exit(code);
 }

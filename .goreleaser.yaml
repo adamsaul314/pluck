@@ -4,10 +4,6 @@ version: 2
 
 project_name: pluck
 
-before:
-  hooks:
-    - go mod tidy
-
 builds:
   - id: pluck
     main: .
@@ -29,6 +25,12 @@ archives:
 checksum:
   name_template: checksums.txt
 
+release:
+  # v1.2.0-beta.1 is marked as a prerelease, not the latest release.
+  prerelease: auto
+  # Re-running a failed release replaces what it already uploaded.
+  replace_existing_artifacts: true
+
 changelog:
   sort: asc
   filters:
@@ -37,6 +39,8 @@ changelog:
 homebrew_casks:
   - name: pluck
     binaries: [pluck]
+    # Prereleases don't replace the stable cask.
+    skip_upload: auto
     repository:
       owner: adamsaul314
       name: homebrew-tap

@@ -1,0 +1,55 @@
+# Release pipeline for pluck: run by .github/workflows/release.yml on v* tags.
+# See RELEASING.md.
+version: 2
+
+project_name: pluck
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: pluck
+    main: .
+    binary: pluck
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/adamsaul314/pluck/internal/cli.Version={{ .Version }}
+
+archives:
+  - id: pluck
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [README.md]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude: ["^Merge pull request", "^WIP"]
+
+homebrew_casks:
+  - name: pluck
+    binaries: [pluck]
+    repository:
+      owner: adamsaul314
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/adamsaul314/pluck
+    description: Install versioned agents, skills, commands and MCP servers for Claude Code, OpenCode and Copilot CLI
+    license: MIT
+    dependencies:
+      - formula: git
+    hooks:
+      post:
+        # The binaries aren't notarized: let macOS run them.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/pluck"]
+          end

@@ -51,6 +51,10 @@ func conflictExitCode(ce *plan.ConflictError) int {
 	return exitUser
 }
 
+// Version is pluck's version, set at release time with
+// -ldflags "-X github.com/adamsaul314/pluck/internal/cli.Version=1.2.3".
+var Version = "dev"
+
 // Run executes pluck with the given arguments and returns the process exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
 	root := &cobra.Command{
@@ -58,7 +62,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		Short:         "Install versioned agents, skills, commands and MCP servers into a repo",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Version:       Version,
 	}
+	root.SetVersionTemplate("pluck {{.Version}}\n")
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)

@@ -1,0 +1,4 @@
+# --version prints the build's version; a build without release ldflags is
+# "dev".
+exec pluck --version
+stdout '^pluck dev$'

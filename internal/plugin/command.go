@@ -28,8 +28,8 @@ func loadCommand(f files.File) (Command, error) {
 	if err != nil {
 		return Command{}, err
 	}
-	if !ValidName(name) {
-		return Command{}, fmt.Errorf("%s: invalid name %q: rename the file using lowercase letters, digits and single hyphens", f.Path, name)
+	if err := requireValidName(f.Path, name, "rename the file"); err != nil {
+		return Command{}, err
 	}
 	if err := requireDescription(f.Path, fm.Description); err != nil {
 		return Command{}, err

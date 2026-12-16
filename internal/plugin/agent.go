@@ -33,11 +33,11 @@ func loadAgent(f files.File) (Agent, error) {
 	if err != nil {
 		return Agent{}, err
 	}
-	switch {
-	case !ValidName(fm.Name):
-		return Agent{}, fmt.Errorf("%s: invalid name %q: use lowercase letters, digits and single hyphens", f.Path, fm.Name)
-	case fm.Name != stem:
-		return Agent{}, fmt.Errorf("%s: name %q must match the file name %q", f.Path, fm.Name, stem)
+	if err := requireValidName(f.Path, fm.Name, "rename the agent and its file"); err != nil {
+		return Agent{}, err
+	}
+	if err := requireSameName(f.Path, fm.Name, "file name", stem); err != nil {
+		return Agent{}, err
 	}
 	if err := requireDescription(f.Path, fm.Description); err != nil {
 		return Agent{}, err

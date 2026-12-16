@@ -1,0 +1,73 @@
+# Skills must be valid Agent Skills folders using only the fields every
+# harness honours; each failure exits 2 naming the file.
+release market no-skill-md-v1.0.0 bad-folder-v1.0.0 name-mismatch-v1.0.0 allowed-tools-v1.0.0 no-desc-v1.0.0 loose-file-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+
+exits 2 pluck install no-skill-md
+stderr 'skills/s: missing SKILL.md'
+
+exits 2 pluck install bad-folder
+stderr 'skills/Bad_Skill: invalid name \"Bad_Skill\"'
+
+exits 2 pluck install name-mismatch
+stderr 'skills/s/SKILL.md: name \"other\" must match the folder name \"s\"'
+
+exits 2 pluck install allowed-tools
+stderr 'skills/s/SKILL.md: unknown field \"allowed-tools\": skills allow only name, description, disable-model-invocation'
+
+exits 2 pluck install no-desc
+stderr 'skills/s/SKILL.md: description is required'
+
+exits 2 pluck install loose-file
+stderr 'skills/readme.md: skills must be folders'
+
+! exists .claude
+
+-- repo/.keep --
+-- market/plugins/no-skill-md/pluck.yaml --
+name: no-skill-md
+description: x
+-- market/plugins/no-skill-md/skills/s/notes.md --
+Just notes.
+-- market/plugins/bad-folder/pluck.yaml --
+name: bad-folder
+description: x
+-- market/plugins/bad-folder/skills/Bad_Skill/SKILL.md --
+---
+name: Bad_Skill
+description: S
+---
+S.
+-- market/plugins/name-mismatch/pluck.yaml --
+name: name-mismatch
+description: x
+-- market/plugins/name-mismatch/skills/s/SKILL.md --
+---
+name: other
+description: S
+---
+S.
+-- market/plugins/allowed-tools/pluck.yaml --
+name: allowed-tools
+description: x
+-- market/plugins/allowed-tools/skills/s/SKILL.md --
+---
+name: s
+description: S
+allowed-tools: Read
+---
+S.
+-- market/plugins/no-desc/pluck.yaml --
+name: no-desc
+description: x
+-- market/plugins/no-desc/skills/s/SKILL.md --
+---
+name: s
+---
+S.
+-- market/plugins/loose-file/pluck.yaml --
+name: loose-file
+description: x
+-- market/plugins/loose-file/skills/readme.md --
+Hi.

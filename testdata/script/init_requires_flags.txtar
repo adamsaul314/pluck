@@ -1,0 +1,8 @@
+# init has no default harness and needs a marketplace; nothing is written on failure.
+exits 2 pluck init --marketplace ../market
+stderr '--harness'
+! exists pluck.lock
+
+exits 2 pluck init --harness claude
+stderr '--marketplace'
+! exists pluck.lock

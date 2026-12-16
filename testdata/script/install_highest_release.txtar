@@ -1,0 +1,35 @@
+# Without a version, install picks the highest release by semver
+# (1.10.0 > 1.2.0) and ignores prereleases.
+release market code-review-v1.2.0
+cp v1_10.md market/plugins/code-review/skills/review/SKILL.md
+release market code-review-v1.10.0
+cp beta.md market/plugins/code-review/skills/review/SKILL.md
+release market code-review-v2.0.0-beta.1
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install code-review
+cmp .claude/skills/review/SKILL.md ../v1_10.md
+grep '^        version: 1.10.0$' pluck.lock
+
+-- market/plugins/code-review/pluck.yaml --
+name: code-review
+description: Helps review changes
+-- market/plugins/code-review/skills/review/SKILL.md --
+---
+name: review
+description: Review checklist, 1.2.0
+---
+Old.
+-- v1_10.md --
+---
+name: review
+description: Review checklist, 1.10.0
+---
+Current.
+-- beta.md --
+---
+name: review
+description: Review checklist, beta
+---
+Beta.
+-- repo/.keep --

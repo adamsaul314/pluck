@@ -1,0 +1,17 @@
+# init refuses to overwrite an existing pluck.lock.
+exits 2 pluck init --harness claude --marketplace ../other
+stderr 'pluck.lock already exists'
+cmp pluck.lock original.lock
+
+-- pluck.lock --
+version: 1
+marketplace: ../market
+harnesses:
+    - claude
+packages: {}
+-- original.lock --
+version: 1
+marketplace: ../market
+harnesses:
+    - claude
+packages: {}

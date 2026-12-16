@@ -1,0 +1,39 @@
+# pluck.lock is written in a stable order: installing the same packages in a
+# different order produces byte-identical lockfiles.
+release market alpha-v1.0.0 beta-v1.0.0
+cd one
+exec pluck init --harness claude --marketplace ../market
+exec pluck install alpha
+exec pluck install beta
+cd ../two
+exec pluck init --harness claude --marketplace ../market
+exec pluck install beta
+exec pluck install alpha
+cmp pluck.lock ../one/pluck.lock
+
+-- market/plugins/alpha/pluck.yaml --
+name: alpha
+description: A
+-- market/plugins/alpha/skills/a-one/SKILL.md --
+---
+name: a-one
+description: A1
+---
+A1.
+-- market/plugins/alpha/skills/a-two/SKILL.md --
+---
+name: a-two
+description: A2
+---
+A2.
+-- market/plugins/beta/pluck.yaml --
+name: beta
+description: B
+-- market/plugins/beta/skills/b-one/SKILL.md --
+---
+name: b-one
+description: B1
+---
+B1.
+-- one/.keep --
+-- two/.keep --

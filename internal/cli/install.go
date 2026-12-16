@@ -19,7 +19,7 @@ import (
 func newInstallCmd() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use:   "install <package>",
+		Use:   "install <package>[@<version>]",
 		Short: "Install a package from the marketplace for every declared harness",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -30,7 +30,12 @@ func newInstallCmd() *cobra.Command {
 	return cmd
 }
 
-func install(out io.Writer, name string, dryRun bool) error {
+func install(out io.Writer, arg string, dryRun bool) error {
+	req, err := marketplace.ParseRequest(arg)
+	if err != nil {
+		return userErrorf("%v", err)
+	}
+	name := req.Package
 	lock, err := readLock()
 	if err != nil {
 		return err
@@ -43,8 +48,15 @@ func install(out io.Writer, name string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	rel, err := mp.Latest(name)
-	if errors.Is(err, marketplace.ErrNoRelease) {
+	if installed, ok := lock.Packages[name]; ok {
+		locked := marketplace.Release{Package: name, Version: installed.Version, SHA: installed.SHA}
+		if err := mp.VerifyLocked(locked); errors.Is(err, marketplace.ErrTagMoved) {
+			return userErrorf("%v", err)
+		}
+		return userErrorf("%s is already installed at %s; use `pluck update %s` to change version", name, installed.Version, name)
+	}
+	rel, err := mp.Resolve(req)
+	if marketplace.IsUserError(err) {
 		return userErrorf("%v", err)
 	} else if err != nil {
 		return err

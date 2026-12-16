@@ -16,8 +16,6 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/mod/semver"
-
 	"github.com/adamsaul314/pluck/internal/files"
 )
 
@@ -25,20 +23,6 @@ import (
 type Marketplace struct {
 	dir string
 }
-
-// Release is one released version of a package.
-type Release struct {
-	Package string
-	// Tag is the git tag, e.g. code-review-v1.2.0.
-	Tag string
-	// Version is the semver without the leading "v", e.g. 1.2.0.
-	Version string
-	// SHA is the commit the tag points at.
-	SHA string
-}
-
-// ErrNoRelease means a package has no release tags in the marketplace.
-var ErrNoRelease = errors.New("no releases")
 
 // Fetch mirrors the marketplace at source into the user's cache and brings it
 // up to date. A source that names an existing local directory is resolved
@@ -70,34 +54,6 @@ func Fetch(source, baseDir string) (*Marketplace, error) {
 		return nil, err
 	}
 	return &Marketplace{dir: dir}, nil
-}
-
-// Latest returns the package's highest release. Releases are tags named
-// <package>-v<MAJOR.MINOR.PATCH>; prereleases, short versions and
-// build-metadata tags are ignored.
-func (m *Marketplace) Latest(pkg string) (Release, error) {
-	out, err := git(m.dir, "tag", "--list", pkg+"-v*")
-	if err != nil {
-		return Release{}, err
-	}
-	best := Release{Package: pkg}
-	for _, tag := range strings.Fields(string(out)) {
-		v := "v" + strings.TrimPrefix(tag, pkg+"-v")
-		if semver.Canonical(v) != v || semver.Prerelease(v) != "" {
-			continue
-		}
-		if best.Tag == "" || semver.Compare(v, "v"+best.Version) > 0 {
-			best.Tag, best.Version = tag, v[1:]
-		}
-	}
-	if best.Tag == "" {
-		return Release{}, fmt.Errorf("package %q: %w (expected tags like %s-v1.0.0)", pkg, ErrNoRelease, pkg)
-	}
-	best.SHA, err = m.commit(best.Tag)
-	if err != nil {
-		return Release{}, err
-	}
-	return best, nil
 }
 
 // ReadPackage returns every file in the release's package folder, with

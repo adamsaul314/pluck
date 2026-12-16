@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -51,11 +50,7 @@ func update(out io.Writer, args []string, dryRun, force bool) error {
 		_, _ = fmt.Fprintln(out, "no packages installed")
 		return nil
 	}
-	repoDir, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	mp, err := marketplace.Fetch(lock.Marketplace, repoDir)
+	mp, repoDir, err := fetchMarketplace(lock.Marketplace)
 	if err != nil {
 		return err
 	}

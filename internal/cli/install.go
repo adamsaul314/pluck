@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -40,11 +39,7 @@ func install(out io.Writer, arg string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	repoDir, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	mp, err := marketplace.Fetch(lock.Marketplace, repoDir)
+	mp, repoDir, err := fetchMarketplace(lock.Marketplace)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,22 @@
+harness: claude
+-- in/pluck.yaml --
+name: pkg
+description: Test package
+-- in/agents/reviewer.md --
+---
+name: reviewer
+description: Reviews code changes for quality and safety
+tools: [read, search]
+---
+You are a code reviewer.
+
+Check the tests first.
+-- want/.claude/agents/reviewer.md --
+---
+name: reviewer
+description: Reviews code changes for quality and safety
+tools: [Read, Grep, Glob]
+---
+You are a code reviewer.
+
+Check the tests first.

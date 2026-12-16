@@ -1,0 +1,82 @@
+# Invalid agents are rejected at install with exit 2, naming the file and the
+# problem, and nothing is written.
+release market extra-field-v1.0.0 bad-name-v1.0.0 wrong-file-v1.0.0 bad-tool-v1.0.0 no-desc-v1.0.0 no-front-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+
+exits 2 pluck install extra-field
+stderr 'agents/a.md'
+stderr 'field model not found'
+
+exits 2 pluck install bad-name
+stderr 'agents/Bad_Name.md'
+stderr 'invalid name "Bad_Name"'
+
+exits 2 pluck install wrong-file
+stderr 'agents/a.md'
+stderr 'name "b" must match the file name "a"'
+
+exits 2 pluck install bad-tool
+stderr 'unknown tool "write"'
+stderr 'read, search, edit, shell, web'
+
+exits 2 pluck install no-desc
+stderr 'description is required'
+
+exits 2 pluck install no-front
+stderr 'frontmatter'
+
+! exists .claude
+
+-- market/plugins/extra-field/pluck.yaml --
+name: extra-field
+description: x
+-- market/plugins/extra-field/agents/a.md --
+---
+name: a
+description: A
+model: opus
+---
+A.
+-- market/plugins/bad-name/pluck.yaml --
+name: bad-name
+description: x
+-- market/plugins/bad-name/agents/Bad_Name.md --
+---
+name: Bad_Name
+description: A
+---
+A.
+-- market/plugins/wrong-file/pluck.yaml --
+name: wrong-file
+description: x
+-- market/plugins/wrong-file/agents/a.md --
+---
+name: b
+description: B
+---
+B.
+-- market/plugins/bad-tool/pluck.yaml --
+name: bad-tool
+description: x
+-- market/plugins/bad-tool/agents/a.md --
+---
+name: a
+description: A
+tools: [read, write]
+---
+A.
+-- market/plugins/no-desc/pluck.yaml --
+name: no-desc
+description: x
+-- market/plugins/no-desc/agents/a.md --
+---
+name: a
+---
+A.
+-- market/plugins/no-front/pluck.yaml --
+name: no-front
+description: x
+-- market/plugins/no-front/agents/a.md --
+Just a prompt with no frontmatter.
+-- repo/.keep --

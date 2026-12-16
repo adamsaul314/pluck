@@ -3,11 +3,12 @@ package marketplace
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
 	"golang.org/x/mod/semver"
+
+	"github.com/adamsaul314/pluck/internal/plugin"
 )
 
 // Release is one released version of a package.
@@ -50,14 +51,10 @@ func IsUserError(err error) bool {
 	return false
 }
 
-// packageName is the name rule from the Agent Skills spec, which pluck uses
-// for every name: lowercase letters, digits and single hyphens, 1-64 chars.
-var packageName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-
 // ParseRequest parses "<package>" or "<package>@<version>".
 func ParseRequest(s string) (Request, error) {
 	name, version, pinned := strings.Cut(s, "@")
-	if len(name) > 64 || !packageName.MatchString(name) {
+	if !plugin.ValidName(name) {
 		return Request{}, fmt.Errorf("invalid package name %q: %w; names use lowercase letters, digits and hyphens", name, ErrBadRequest)
 	}
 	if !pinned {

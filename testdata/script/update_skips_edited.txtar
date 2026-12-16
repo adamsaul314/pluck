@@ -1,0 +1,63 @@
+# A package with edited files is skipped as a whole and its edits are listed
+# (exit 3); other packages still update.
+release market alpha-v1.0.0 beta-v1.0.0
+cp alpha2.md market/plugins/alpha/skills/a/SKILL.md
+cp beta2.md market/plugins/beta/skills/b/SKILL.md
+release market alpha-v2.0.0 beta-v2.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install alpha@1.0.0
+exec pluck install beta@1.0.0
+cp ../mine.md .claude/skills/a/SKILL.md
+
+exits 3 pluck update
+stdout '^beta 1.0.0 → 2.0.0$'
+! stdout alpha
+stderr 'alpha skipped'
+stderr '.claude/skills/a/SKILL.md: edited since pluck installed it'
+stderr '--force'
+cmp .claude/skills/a/SKILL.md ../mine.md
+exists .claude/skills/a/notes.md
+cmp .claude/skills/b/SKILL.md ../beta2.md
+exec pluck list
+cmp stdout ../list.txt
+
+-- mine.md --
+My edits.
+-- list.txt --
+PACKAGE  VERSION  STATUS
+alpha    1.0.0    modified
+beta     2.0.0    ok
+-- alpha2.md --
+---
+name: a
+description: A
+---
+Alpha two.
+-- beta2.md --
+---
+name: b
+description: B
+---
+Beta two.
+-- market/plugins/alpha/pluck.yaml --
+name: alpha
+description: A
+-- market/plugins/alpha/skills/a/SKILL.md --
+---
+name: a
+description: A
+---
+Alpha one.
+-- market/plugins/alpha/skills/a/notes.md --
+Notes.
+-- market/plugins/beta/pluck.yaml --
+name: beta
+description: B
+-- market/plugins/beta/skills/b/SKILL.md --
+---
+name: b
+description: B
+---
+Beta one.
+-- repo/.keep --

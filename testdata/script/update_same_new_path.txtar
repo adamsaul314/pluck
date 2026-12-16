@@ -1,0 +1,53 @@
+# Two packages whose new versions add the same file can't both own it: the
+# first (in name order) gets it, the second is skipped with a clear conflict.
+release market alpha-v1.0.0 beta-v1.0.0
+mkdir market/plugins/alpha/skills/shared
+cp from-alpha.md market/plugins/alpha/skills/shared/SKILL.md
+mkdir market/plugins/beta/skills/shared
+cp from-beta.md market/plugins/beta/skills/shared/SKILL.md
+release market alpha-v2.0.0 beta-v2.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install alpha@1.0.0
+exec pluck install beta@1.0.0
+
+exits 2 pluck update
+stdout '^alpha 1.0.0 → 2.0.0$'
+stderr 'beta skipped'
+stderr '.claude/skills/shared/SKILL.md: already installed by alpha'
+cmp .claude/skills/shared/SKILL.md ../from-alpha.md
+exec pluck list
+stdout '^alpha +2.0.0 +ok$'
+stdout '^beta +1.0.0 +ok$'
+
+-- from-alpha.md --
+---
+name: shared
+description: From alpha
+---
+Alpha.
+-- from-beta.md --
+---
+name: shared
+description: From beta
+---
+Beta.
+-- market/plugins/alpha/pluck.yaml --
+name: alpha
+description: A
+-- market/plugins/alpha/skills/a/SKILL.md --
+---
+name: a
+description: A
+---
+A.
+-- market/plugins/beta/pluck.yaml --
+name: beta
+description: B
+-- market/plugins/beta/skills/b/SKILL.md --
+---
+name: b
+description: B
+---
+B.
+-- repo/.keep --

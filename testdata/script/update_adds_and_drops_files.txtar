@@ -1,0 +1,41 @@
+# Updating writes files new in the target version and deletes files the
+# target version dropped, and pluck.lock records exactly the new set.
+release market code-review-v1.0.0
+rm market/plugins/code-review/skills/old-skill
+mkdir market/plugins/code-review/skills/review/scripts
+cp new.sh market/plugins/code-review/skills/review/scripts/new.sh
+release market code-review-v2.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install code-review@1.0.0
+exists .claude/skills/old-skill/SKILL.md
+
+exec pluck update code-review
+stdout '^code-review 1.0.0 → 2.0.0$'
+! exists .claude/skills/old-skill
+exists .claude/skills/review/SKILL.md
+cmp .claude/skills/review/scripts/new.sh ../new.sh
+! grep old-skill pluck.lock
+grep '\.claude/skills/review/scripts/new.sh: sha256:' pluck.lock
+exec pluck list
+stdout '^code-review  2.0.0    ok$'
+
+-- new.sh --
+#!/bin/sh
+echo new
+-- market/plugins/code-review/pluck.yaml --
+name: code-review
+description: Review
+-- market/plugins/code-review/skills/review/SKILL.md --
+---
+name: review
+description: Review
+---
+Review.
+-- market/plugins/code-review/skills/old-skill/SKILL.md --
+---
+name: old-skill
+description: Dropped in 2.0.0
+---
+Old.
+-- repo/.keep --

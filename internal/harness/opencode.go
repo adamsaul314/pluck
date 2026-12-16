@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"fmt"
 	"path"
 	"slices"
 
@@ -22,7 +21,7 @@ func renderOpenCode(pkg *plugin.Package) ([]files.File, error) {
 		out = append(out, files.File{Path: path.Join(".opencode/agents", a.Name+".md"), Data: data})
 	}
 	for _, c := range pkg.Commands {
-		data, err := withFrontmatter(openCodeCommandFrontmatter{Description: c.Description}, c.Prompt)
+		data, err := openCodeCommand(c)
 		if err != nil {
 			return nil, err
 		}
@@ -41,6 +40,25 @@ var openCodeActions = map[string][]string{
 	"web":    {"webfetch", "websearch"},
 }
 
+// OpenCode permission vocabulary.
+const (
+	openCodeSubagent = "subagent"
+	openCodeAny      = "*"
+	openCodeAllow    = "allow"
+	openCodeDeny     = "deny"
+	openCodeAsk      = "ask"
+)
+
+// openCodeEnvRules restore OpenCode's default protection for secrets after
+// an agent is allowed to read: the last matching rule wins, so a bare
+// "read *: allow" would otherwise let it read .env files without asking.
+// This mirrors OpenCode's own explore agent.
+var openCodeEnvRules = []openCodePermission{
+	{Action: "read", Resource: "*.env", Effect: openCodeAsk},
+	{Action: "read", Resource: "*.env.*", Effect: openCodeAsk},
+	{Action: "read", Resource: "*.env.example", Effect: openCodeAllow},
+}
+
 type openCodeAgentFrontmatter struct {
 	Description string               `yaml:"description"`
 	Mode        string               `yaml:"mode"`
@@ -53,30 +71,31 @@ type openCodePermission struct {
 	Effect   string `yaml:"effect"`
 }
 
+// openCodeAgent renders an agent as an OpenCode subagent; OpenCode names it
+// after the file. A tools list becomes permission rules that deny every
+// action and then allow the listed ones (the last matching rule wins).
+func openCodeAgent(a plugin.Agent) ([]byte, error) {
+	fm := openCodeAgentFrontmatter{Description: a.Description, Mode: openCodeSubagent}
+	if a.Tools != nil {
+		actions, err := mapTools(OpenCode, a, openCodeActions)
+		if err != nil {
+			return nil, err
+		}
+		fm.Permissions = []openCodePermission{{Action: openCodeAny, Resource: openCodeAny, Effect: openCodeDeny}}
+		for _, action := range actions {
+			fm.Permissions = append(fm.Permissions, openCodePermission{Action: action, Resource: openCodeAny, Effect: openCodeAllow})
+		}
+		if slices.Contains(actions, "read") {
+			fm.Permissions = append(fm.Permissions, openCodeEnvRules...)
+		}
+	}
+	return withFrontmatter(fm, a.Prompt)
+}
+
 type openCodeCommandFrontmatter struct {
 	Description string `yaml:"description"`
 }
 
-// openCodeAgent renders an agent as an OpenCode subagent. OpenCode names it
-// after the file. A tools list becomes permission rules that deny every
-// action and then allow the listed ones (the last matching rule wins).
-func openCodeAgent(a plugin.Agent) ([]byte, error) {
-	fm := openCodeAgentFrontmatter{Description: a.Description, Mode: "subagent"}
-	if a.Tools != nil {
-		fm.Permissions = []openCodePermission{{Action: "*", Resource: "*", Effect: "deny"}}
-		var allowed []string
-		for _, word := range a.Tools {
-			actions, ok := openCodeActions[word]
-			if !ok {
-				return nil, fmt.Errorf("agent %s: the OpenCode adapter has no mapping for tool %q", a.Name, word)
-			}
-			for _, action := range actions {
-				if !slices.Contains(allowed, action) {
-					allowed = append(allowed, action)
-					fm.Permissions = append(fm.Permissions, openCodePermission{Action: action, Resource: "*", Effect: "allow"})
-				}
-			}
-		}
-	}
-	return withFrontmatter(fm, a.Prompt)
+func openCodeCommand(c plugin.Command) ([]byte, error) {
+	return withFrontmatter(openCodeCommandFrontmatter{Description: c.Description}, c.Prompt)
 }

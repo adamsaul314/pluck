@@ -29,5 +29,14 @@ permissions:
   - action: shell
     resource: '*'
     effect: allow
+  - action: read
+    resource: '*.env'
+    effect: ask
+  - action: read
+    resource: '*.env.*'
+    effect: ask
+  - action: read
+    resource: '*.env.example'
+    effect: allow
 ---
 You are a code reviewer.

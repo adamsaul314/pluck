@@ -18,20 +18,24 @@ import (
 // fails, every change already made is undone and pluck.lock is untouched.
 func Apply(repoDir string, p plan.Plan, lock lockfile.Lock) error {
 	var j journal
+	if err := j.apply(repoDir, p, lock); err != nil {
+		return errors.Join(err, j.rollback())
+	}
+	return nil
+}
+
+func (j *journal) apply(repoDir string, p plan.Plan, lock lockfile.Lock) error {
 	for _, f := range p.Writes {
 		if err := j.write(filepath.Join(repoDir, filepath.FromSlash(f.Path)), f); err != nil {
-			return errors.Join(err, j.rollback())
+			return err
 		}
 	}
 	for _, path := range p.Deletes {
 		if err := j.delete(repoDir, path); err != nil {
-			return errors.Join(err, j.rollback())
+			return err
 		}
 	}
-	if err := lockfile.Write(filepath.Join(repoDir, lockfile.FileName), lock); err != nil {
-		return errors.Join(err, j.rollback())
-	}
-	return nil
+	return lockfile.Write(filepath.Join(repoDir, lockfile.FileName), lock)
 }
 
 // journal remembers how to undo each change made so far.
@@ -43,19 +47,12 @@ func (j *journal) write(path string, f files.File) error {
 	if err := j.mkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
-	prev, err := os.ReadFile(path)
-	switch {
-	case err == nil:
-		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		mode := info.Mode().Perm()
-		j.undo = append(j.undo, func() error { return os.WriteFile(path, prev, mode) })
-	case errors.Is(err, fs.ErrNotExist):
-		j.undo = append(j.undo, func() error { return removeIfExists(path) })
-	default:
+	existed, err := j.snapshot(path)
+	if err != nil {
 		return err
+	}
+	if !existed {
+		j.undo = append(j.undo, func() error { return removeIfExists(path) })
 	}
 	mode := fs.FileMode(0o644)
 	if f.Executable {
@@ -75,21 +72,15 @@ const harnessDirDepth = 2
 // but never .claude/skills/ or .claude/.
 func (j *journal) delete(repoDir, rel string) error {
 	path := filepath.Join(repoDir, filepath.FromSlash(rel))
-	prev, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return j.pruneEmptyDirs(repoDir, rel)
-	} else if err != nil {
-		return err
-	}
-	info, err := os.Stat(path)
+	existed, err := j.snapshot(path)
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil {
-		return err
+	if existed {
+		if err := os.Remove(path); err != nil {
+			return err
+		}
 	}
-	mode := info.Mode().Perm()
-	j.undo = append(j.undo, func() error { return os.WriteFile(path, prev, mode) })
 	return j.pruneEmptyDirs(repoDir, rel)
 }
 
@@ -112,6 +103,24 @@ func (j *journal) pruneEmptyDirs(repoDir, rel string) error {
 		j.undo = append(j.undo, func() error { return os.MkdirAll(dir, 0o755) })
 	}
 	return nil
+}
+
+// snapshot journals how to restore path's current contents and mode, and
+// reports whether it existed.
+func (j *journal) snapshot(path string) (bool, error) {
+	prev, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return false, err
+	}
+	mode := info.Mode().Perm()
+	j.undo = append(j.undo, func() error { return os.WriteFile(path, prev, mode) })
+	return true, nil
 }
 
 // mkdirAll creates dir and any missing parents, journalling each one created.

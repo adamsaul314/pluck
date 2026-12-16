@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -74,19 +73,4 @@ func install(out io.Writer, name string, dryRun bool) error {
 	}
 	lock.Packages[name] = lockfile.Package{Version: rel.Version, SHA: rel.SHA, Files: hashes}
 	return apply.Apply(repoDir, pl, lock)
-}
-
-// printPlan lists a plan's changes, one per line, in path order.
-func printPlan(out io.Writer, pl plan.Plan) {
-	paths := make([]string, len(pl.Writes))
-	for i, f := range pl.Writes {
-		paths[i] = f.Path
-	}
-	slices.Sort(paths)
-	for _, p := range paths {
-		_, _ = fmt.Fprintf(out, "  write %s\n", p)
-	}
-	for _, p := range pl.Deletes {
-		_, _ = fmt.Fprintf(out, "  delete %s\n", p)
-	}
 }

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "pluck-echo": {
+      "type": "stdio",
+      "command": "python3",
+      "args": [".claude/skills/pluck-codeword/scripts/echo_mcp.py"],
+      "env": { "PLUCK_GREETING": "${USER}" }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# init rejects harness names pluck doesn't support.
+exits 2 pluck init --harness claude,vim --marketplace ../market
+stderr 'unknown harness "vim"'
+! exists pluck.lock

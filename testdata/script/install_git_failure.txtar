@@ -1,0 +1,8 @@
+# A marketplace git can't reach fails with exit 1 and git's own error output.
+cd repo
+exec pluck init --harness claude --marketplace file:///nonexistent/market.git
+exits 1 pluck install code-review
+stderr 'git clone failed'
+stderr '(does not exist|not appear to be a git repository)'
+! exists .claude
+-- repo/.keep --

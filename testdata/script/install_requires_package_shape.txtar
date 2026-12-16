@@ -1,0 +1,19 @@
+# A release must contain a package folder with pluck.yaml and at least one
+# skill; otherwise install fails without writing anything.
+release market ghost-v1.0.0 empty-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+cp pluck.lock ../original.lock
+
+exits 2 pluck install ghost
+stderr 'plugins/ghost/pluck.yaml'
+cmp pluck.lock ../original.lock
+
+exits 2 pluck install empty
+stderr 'no skills'
+cmp pluck.lock ../original.lock
+
+-- market/plugins/empty/pluck.yaml --
+name: empty
+description: Nothing inside
+-- repo/.keep --

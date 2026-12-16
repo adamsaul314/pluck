@@ -1,0 +1,18 @@
+# The marketplace can be a git URL as well as a local path.
+release market tools-v0.1.0
+cd repo
+exec pluck init --harness claude --marketplace file://$WORK/market
+exec pluck install tools
+exists .claude/skills/lint/SKILL.md
+grep '^        version: 0.1.0$' pluck.lock
+
+-- market/plugins/tools/pluck.yaml --
+name: tools
+description: Tools
+-- market/plugins/tools/skills/lint/SKILL.md --
+---
+name: lint
+description: Lint things
+---
+Lint.
+-- repo/.keep --

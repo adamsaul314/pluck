@@ -6,7 +6,11 @@ package mcpconfig
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/tailscale/hujson"
@@ -46,6 +50,27 @@ func Canonical(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
+// ErrInvalid means a config file can't be read as JSON with an mcpServers
+// object; the user has to fix it.
+var ErrInvalid = errors.New("invalid config file")
+
+// ReadFile reads the servers in a config file under repoDir; a missing file
+// has none.
+func ReadFile(repoDir, file string) (map[string][]byte, error) {
+	data, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(file)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return Read(file, nil)
+	} else if err != nil {
+		return nil, err
+	}
+	return Read(file, data)
+}
+
+// invalid reports a config file the user has to fix.
+func invalid(file, problem string) error {
+	return fmt.Errorf("%s: %s; fix the file and re-run: %w", file, problem, ErrInvalid)
+}
+
 // emptyConfig is the file pluck creates when a repo has none.
 const emptyConfig = "{\n  \"mcpServers\": {}\n}\n"
 
@@ -57,17 +82,21 @@ func Read(file string, data []byte) (map[string][]byte, error) {
 	if data == nil {
 		return servers, nil
 	}
-	std, err := hujson.Standardize(data)
+	std, err := hujson.Standardize(append([]byte(nil), data...))
 	if err != nil {
-		return nil, fmt.Errorf("%s is not valid JSON: %w", file, err)
+		return nil, invalid(file, "not valid JSON ("+err.Error()+")")
 	}
-	var doc struct {
-		MCPServers map[string]json.RawMessage `json:"mcpServers"`
-	}
+	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(std, &doc); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return nil, invalid(file, "the top level must be a JSON object")
 	}
-	for name, raw := range doc.MCPServers {
+	var mcpServers map[string]json.RawMessage
+	if raw, ok := doc["mcpServers"]; ok {
+		if err := json.Unmarshal(raw, &mcpServers); err != nil || mcpServers == nil && string(raw) != "null" {
+			return nil, invalid(file, "mcpServers must be a JSON object")
+		}
+	}
+	for name, raw := range mcpServers {
 		var v any
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return nil, fmt.Errorf("%s: server %s: %w", file, name, err)
@@ -95,13 +124,25 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 	if data == nil {
 		data = []byte(emptyConfig)
 	}
+	if _, err := Read(file, data); err != nil {
+		return nil, false, err
+	}
+	// Edit Windows line endings as \n and restore them afterwards.
+	crlf := bytes.Contains(data, []byte("\r\n"))
+	if crlf {
+		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	}
 	v, err := hujson.Parse(data)
 	if err != nil {
-		return nil, false, fmt.Errorf("%s is not valid JSON: %w", file, err)
+		return nil, false, invalid(file, "not valid JSON ("+err.Error()+")")
 	}
 	existing := map[string]bool{}
+	trailingComma := false
 	if servers := v.Find("/mcpServers"); servers != nil {
 		if obj, ok := servers.Value.(*hujson.Object); ok {
+			if n := len(obj.Members); n > 0 {
+				trailingComma = obj.Members[n-1].Value.AfterExtra != nil
+			}
 			for _, m := range obj.Members {
 				if name, ok := m.Name.Value.(hujson.Literal); ok {
 					existing[name.String()] = true
@@ -109,8 +150,9 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 			}
 		}
 	}
+	addedKey := v.Find("/mcpServers") == nil
 	var ops []map[string]any
-	if v.Find("/mcpServers") == nil {
+	if addedKey {
 		ops = append(ops, map[string]any{"op": "add", "path": "/mcpServers", "value": map[string]any{}})
 	}
 	for _, c := range changes {
@@ -135,12 +177,16 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 		if err := v.Patch(patch); err != nil {
 			return nil, false, fmt.Errorf("editing %s: %w", file, err)
 		}
-		if err := tidy(&v, changes, existing); err != nil {
+		if err := tidy(&v, changes, existing, addedKey); err != nil {
 			return nil, false, fmt.Errorf("editing %s: %w", file, err)
 		}
+		keepTrailingComma(&v, trailingComma)
 	}
 	out = v.Pack()
-	std, err := hujson.Standardize(append([]byte(nil), out...))
+	if crlf {
+		out = bytes.ReplaceAll(out, []byte("\n"), []byte("\r\n"))
+	}
+	std, err := hujson.Standardize(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")))
 	if err != nil {
 		return nil, false, err
 	}
@@ -157,7 +203,7 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 // each value indented to match its neighbours, each new member on its own
 // line, and the closing brace of a previously empty mcpServers object back
 // on its own line. Nothing else in the file is touched.
-func tidy(v *hujson.Value, changes []Change, existing map[string]bool) error {
+func tidy(v *hujson.Value, changes []Change, existing map[string]bool, addedKey bool) error {
 	root, ok := v.Value.(*hujson.Object)
 	if !ok {
 		return fmt.Errorf("the top level must be a JSON object")
@@ -178,6 +224,15 @@ func tidy(v *hujson.Value, changes []Change, existing map[string]bool) error {
 	parentIndent, ok := lineIndent(parent.Name.BeforeExtra)
 	if !ok {
 		parentIndent = "  "
+	}
+	if addedKey {
+		// pluck added mcpServers to a file without it (e.g. "{}"): put it on
+		// its own line and the closing brace back on one too.
+		parent.Name.BeforeExtra = onNewLine(parent.Name.BeforeExtra, parentIndent)
+		parent.Value.BeforeExtra = hujson.Extra(" ")
+		if !bytes.Contains(root.AfterExtra, []byte("\n")) {
+			root.AfterExtra = hujson.Extra("\n")
+		}
 	}
 	memberIndent := parentIndent + "  "
 	for _, m := range servers.Members {
@@ -224,11 +279,35 @@ func tidy(v *hujson.Value, changes []Change, existing map[string]bool) error {
 		formatted.AfterExtra = m.Value.AfterExtra
 		m.Value = formatted
 	}
-	if len(existing) == 0 && len(servers.Members) > 0 && !bytes.Contains(servers.AfterExtra, []byte("\n")) {
+	switch {
+	case len(servers.Members) == 0:
+		// Every server is gone: collapse to {} rather than leave a blank line.
+		if strings.TrimSpace(string(servers.AfterExtra)) == "" {
+			servers.AfterExtra = nil
+		}
+	case len(existing) == 0 && !bytes.Contains(servers.AfterExtra, []byte("\n")):
 		servers.AfterExtra = hujson.Extra("\n" + parentIndent)
 	}
 	v.UpdateOffsets()
 	return nil
+}
+
+// keepTrailingComma puts back a trailing comma after the last server if the
+// user's file had one (hujson drops it when the member after it goes away).
+func keepTrailingComma(v *hujson.Value, had bool) {
+	servers := v.Find("/mcpServers")
+	if !had || servers == nil {
+		return
+	}
+	obj, ok := servers.Value.(*hujson.Object)
+	if !ok || len(obj.Members) == 0 {
+		return
+	}
+	last := &obj.Members[len(obj.Members)-1]
+	if last.Value.AfterExtra == nil {
+		last.Value.AfterExtra = hujson.Extra{}
+	}
+	v.UpdateOffsets()
 }
 
 // lineIndent returns the whitespace after the last newline in extra, if

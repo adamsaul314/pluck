@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/adamsaul314/pluck/internal/lockfile"
+	"github.com/adamsaul314/pluck/internal/mcpconfig"
 	"github.com/adamsaul314/pluck/internal/plan"
 )
 
@@ -73,6 +74,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	var ce *plan.ConflictError
 	if errors.As(err, &ce) {
 		return conflictExitCode(ce)
+	}
+	if errors.Is(err, mcpconfig.ErrInvalid) {
+		return exitUser
 	}
 	return exitUnexpected
 }

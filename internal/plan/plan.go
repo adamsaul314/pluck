@@ -13,8 +13,8 @@ import (
 	"strings"
 
 	"github.com/adamsaul314/pluck/internal/files"
-	"github.com/adamsaul314/pluck/internal/harness"
 	"github.com/adamsaul314/pluck/internal/lockfile"
+	"github.com/adamsaul314/pluck/internal/mcpconfig"
 )
 
 // Plan is the set of changes a command will make. Paths are slash-separated
@@ -74,8 +74,7 @@ type Options struct {
 // files: new and changed files are written, and files the package owned but
 // no longer renders are deleted. The user's edits to the package's files are
 // conflicts unless opts.Force is set.
-func Sync(lock lockfile.Lock, name, repoDir string, out harness.Rendered, opts Options) (Plan, error) {
-	rendered := out.Files
+func Sync(lock lockfile.Lock, name, repoDir string, rendered []files.File, entries []mcpconfig.Entry, opts Options) (Plan, error) {
 	owner := map[string]string{}
 	for pkgName, pkg := range lock.Packages {
 		for path := range pkg.Files {
@@ -138,7 +137,7 @@ func Sync(lock lockfile.Lock, name, repoDir string, out harness.Rendered, opts O
 			conflicts = append(conflicts, Conflict{Path: dir, Reason: "folder holds files not managed by pluck; rename or delete it first"})
 		}
 	}
-	entries, entryConflicts, err := planEntries(lock, name, repoDir, out.Entries, opts.Force)
+	entryChanges, entryConflicts, err := planEntries(lock, name, repoDir, entries, opts.Force, "re-run with --force to overwrite your edits")
 	if err != nil {
 		return Plan{}, err
 	}
@@ -146,7 +145,15 @@ func Sync(lock lockfile.Lock, name, repoDir string, out harness.Rendered, opts O
 	if len(conflicts) > 0 {
 		return Plan{}, &ConflictError{Conflicts: conflicts}
 	}
-	return Plan{Writes: rendered, Deletes: deletes, Entries: entries}, nil
+	return Plan{Writes: rendered, Deletes: deletes, Entries: entryChanges}, nil
+}
+
+// Merge combines another package's plan into p, for commands that apply
+// several packages at once.
+func (p *Plan) Merge(other Plan) {
+	p.Writes = append(p.Writes, other.Writes...)
+	p.Deletes = append(p.Deletes, other.Deletes...)
+	p.Entries = append(p.Entries, other.Entries...)
 }
 
 // Entry is the lockfile record for a package once this plan is applied.
@@ -176,12 +183,9 @@ func (p Plan) Entry(version, sha string) lockfile.Package {
 // is set.
 func Remove(lock lockfile.Lock, name, repoDir string, force bool) (Plan, error) {
 	pkg := lock.Packages[name]
-	entries, entryConflicts, err := planEntries(lock, name, repoDir, nil, force)
+	entries, entryConflicts, err := planEntries(lock, name, repoDir, nil, force, "re-run with --force to discard your edits")
 	if err != nil {
 		return Plan{}, err
-	}
-	for i := range entryConflicts {
-		entryConflicts[i].Reason = "edited since pluck installed it; re-run with --force to discard your edits"
 	}
 	if !force {
 		edited, err := pkg.EditedFiles(repoDir)

@@ -3,7 +3,9 @@ package plugin
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"regexp"
 	"slices"
@@ -40,6 +42,7 @@ type mcpServerJSON struct {
 var (
 	unknownJSONField = regexp.MustCompile(`unknown field "([^"]+)"`)
 	placeholder      = regexp.MustCompile(`\$\{[^}]*\}`)
+	barePlaceholder  = regexp.MustCompile(`\$([A-Za-z_][A-Za-z0-9_]*)`)
 	plainPlaceholder = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_]*\}$`)
 )
 
@@ -52,6 +55,9 @@ func loadMCP(data []byte) ([]MCPServer, error) {
 			return nil, fmt.Errorf("%s: unknown field %q: servers allow only type, command, args, env, url, headers", MCPFile, m[1])
 		}
 		return nil, fmt.Errorf("%s: not valid JSON in the mcpServers shape: %w", MCPFile, err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%s: unexpected content after the JSON object", MCPFile)
 	}
 	var servers []MCPServer
 	for _, name := range slices.Sorted(maps.Keys(f.MCPServers)) {
@@ -97,6 +103,9 @@ func (s MCPServer) validate() error {
 	}
 	values := slices.Concat([]string{s.Command, s.URL}, s.Args, slices.Collect(maps.Values(s.Env)), slices.Collect(maps.Values(s.Headers)))
 	for _, v := range values {
+		if m := barePlaceholder.FindStringSubmatch(v); m != nil {
+			return fmt.Errorf("server %s: %q isn't portable: write it as ${%s}", s.Name, m[0], m[1])
+		}
 		for _, ref := range placeholder.FindAllString(v, -1) {
 			if !plainPlaceholder.MatchString(ref) {
 				return fmt.Errorf("server %s: %q isn't portable: use a plain ${VAR} placeholder, which every harness can fill from the environment", s.Name, ref)

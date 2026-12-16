@@ -1,11 +1,7 @@
 package plan
 
 import (
-	"errors"
-	"io/fs"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/adamsaul314/pluck/internal/lockfile"
@@ -22,7 +18,9 @@ type EntryChange struct {
 
 // planEntries works out how package name's config entries change from what
 // the lock records to desired, and every conflict that blocks it.
-func planEntries(lock lockfile.Lock, name, repoDir string, desired []mcpconfig.Entry, force bool) ([]EntryChange, []Conflict, error) {
+// editedHint finishes an "edited since pluck installed it" conflict with
+// what the user can do about it.
+func planEntries(lock lockfile.Lock, name, repoDir string, desired []mcpconfig.Entry, force bool, editedHint string) ([]EntryChange, []Conflict, error) {
 	owner := map[[2]string]string{}
 	for pkgName, pkg := range lock.Packages {
 		for file, entries := range pkg.MCP {
@@ -31,13 +29,13 @@ func planEntries(lock lockfile.Lock, name, repoDir string, desired []mcpconfig.E
 			}
 		}
 	}
-	mine := lock.Packages[name].MCP
+	owned := lock.Packages[name].MCP
 	configs := map[string]map[string][]byte{}
-	current := func(file string) (map[string][]byte, error) {
+	serversIn := func(file string) (map[string][]byte, error) {
 		if servers, ok := configs[file]; ok {
 			return servers, nil
 		}
-		servers, err := readConfig(repoDir, file)
+		servers, err := mcpconfig.ReadFile(repoDir, file)
 		configs[file] = servers
 		return servers, err
 	}
@@ -46,12 +44,12 @@ func planEntries(lock lockfile.Lock, name, repoDir string, desired []mcpconfig.E
 		if force {
 			return false, nil
 		}
-		servers, err := current(file)
+		servers, err := serversIn(file)
 		if err != nil {
 			return false, err
 		}
 		value, present := servers[entry]
-		return present && lockfile.Digest(value) != mine[file][entry], nil
+		return present && lockfile.Digest(value) != owned[file][entry], nil
 	}
 
 	var changes []EntryChange
@@ -72,11 +70,11 @@ func planEntries(lock lockfile.Lock, name, repoDir string, desired []mcpconfig.E
 				return nil, nil, err
 			}
 			if changed {
-				conflicts = append(conflicts, Conflict{Path: label, Reason: "edited since pluck installed it; re-run with --force to overwrite your edits", Edited: true})
+				conflicts = append(conflicts, Conflict{Path: label, Reason: "edited since pluck installed it; " + editedHint, Edited: true})
 				continue
 			}
 		default:
-			servers, err := current(e.File)
+			servers, err := serversIn(e.File)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -87,8 +85,8 @@ func planEntries(lock lockfile.Lock, name, repoDir string, desired []mcpconfig.E
 		}
 		changes = append(changes, EntryChange{File: e.File, Name: e.Name, Value: e.Value})
 	}
-	for _, file := range slices.Sorted(maps.Keys(mine)) {
-		for _, entry := range slices.Sorted(maps.Keys(mine[file])) {
+	for _, file := range slices.Sorted(maps.Keys(owned)) {
+		for _, entry := range slices.Sorted(maps.Keys(owned[file])) {
 			if wanted[[2]string{file, entry}] {
 				continue
 			}
@@ -97,23 +95,11 @@ func planEntries(lock lockfile.Lock, name, repoDir string, desired []mcpconfig.E
 				return nil, nil, err
 			}
 			if changed {
-				conflicts = append(conflicts, Conflict{Path: file + " server " + entry, Reason: "edited since pluck installed it; re-run with --force to remove it anyway", Edited: true})
+				conflicts = append(conflicts, Conflict{Path: file + " server " + entry, Reason: "edited since pluck installed it; " + editedHint, Edited: true})
 				continue
 			}
 			changes = append(changes, EntryChange{File: file, Name: entry})
 		}
 	}
 	return changes, conflicts, nil
-}
-
-// readConfig returns the servers currently in a config file (none if the
-// file doesn't exist).
-func readConfig(repoDir, file string) (map[string][]byte, error) {
-	data, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(file)))
-	if errors.Is(err, fs.ErrNotExist) {
-		return mcpconfig.Read(file, nil)
-	} else if err != nil {
-		return nil, err
-	}
-	return mcpconfig.Read(file, data)
 }

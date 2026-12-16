@@ -60,7 +60,10 @@ func (j *journal) editConfigs(repoDir string, changes []plan.EntryChange, create
 		path := filepath.Join(repoDir, filepath.FromSlash(file))
 		data, err := os.ReadFile(path)
 		if errors.Is(err, fs.ErrNotExist) {
+			// Whoever made the file before, it's gone: if pluck makes it
+			// again now, pluck created it; otherwise nobody did.
 			data = nil
+			created = slices.DeleteFunc(created, func(f string) bool { return f == file })
 			if !slices.ContainsFunc(byFile[file], func(c mcpconfig.Change) bool { return c.Value != nil }) {
 				continue // nothing to add to a file that isn't there
 			}

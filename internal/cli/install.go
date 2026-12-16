@@ -58,7 +58,7 @@ func install(out io.Writer, arg string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	pl, err := plan.Sync(lock, name, repoDir, rendered, plan.Options{})
+	pl, err := plan.Sync(lock, name, repoDir, rendered.Files, rendered.Entries, plan.Options{})
 	if err != nil {
 		return err
 	}

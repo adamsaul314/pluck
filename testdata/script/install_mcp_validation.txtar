@@ -1,6 +1,6 @@
 # Invalid MCP server definitions are rejected at install (exit 2), naming
 # mcp.json, the server and the problem; nothing is written.
-release market no-type-v1.0.0 bad-type-v1.0.0 no-command-v1.0.0 stdio-url-v1.0.0 no-url-v1.0.0 http-command-v1.0.0 default-var-v1.0.0 extra-field-v1.0.0 bad-name-v1.0.0 not-json-v1.0.0
+release market bare-dollar-v1.0.0 trailing-v1.0.0 no-type-v1.0.0 bad-type-v1.0.0 no-command-v1.0.0 stdio-url-v1.0.0 no-url-v1.0.0 http-command-v1.0.0 default-var-v1.0.0 extra-field-v1.0.0 bad-name-v1.0.0 not-json-v1.0.0
 cd repo
 exec pluck init --harness claude --marketplace ../market
 
@@ -44,9 +44,25 @@ exits 2 pluck install not-json
 stderr 'mcp.json'
 stderr 'mcp.json: .*JSON'
 
+exits 2 pluck install bare-dollar
+stderr 'server s: "\$TOKEN" isn.t portable: write it as \$\{TOKEN\}'
+
+exits 2 pluck install trailing
+stderr 'mcp.json: unexpected content after the JSON object'
+
 ! exists .mcp.json
 
 -- repo/.keep --
+-- market/plugins/bare-dollar/pluck.yaml --
+name: bare-dollar
+description: x
+-- market/plugins/bare-dollar/mcp.json --
+{"mcpServers":{"s":{"type":"stdio","command":"x","env":{"T":"$TOKEN"}}}}
+-- market/plugins/trailing/pluck.yaml --
+name: trailing
+description: x
+-- market/plugins/trailing/mcp.json --
+{"mcpServers":{"s":{"type":"stdio","command":"x"}}} {"extra": true}
 -- market/plugins/no-type/pluck.yaml --
 name: no-type
 description: x

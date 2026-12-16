@@ -81,7 +81,7 @@ func update(out io.Writer, args []string, dryRun, force bool) error {
 			report = append(report, fmt.Sprintf("%s %s (up to date)", name, installed.Version))
 			continue
 		}
-		pl, err := plan.Sync(next, name, repoDir, rendered, plan.Options{Force: force})
+		pl, err := plan.Sync(next, name, repoDir, rendered.Files, rendered.Entries, plan.Options{Force: force})
 		var conflict *plan.ConflictError
 		if errors.As(err, &conflict) {
 			skips = append(skips, skip{name: name, conflict: conflict})
@@ -96,9 +96,7 @@ func update(out io.Writer, args []string, dryRun, force bool) error {
 			continue
 		}
 		next.Packages[name] = pl.Entry(rel.Version, rel.SHA)
-		combined.Writes = append(combined.Writes, pl.Writes...)
-		combined.Deletes = append(combined.Deletes, pl.Deletes...)
-		combined.Entries = append(combined.Entries, pl.Entries...)
+		combined.Merge(pl)
 		report = append(report, change)
 	}
 	if !dryRun {

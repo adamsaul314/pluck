@@ -81,13 +81,7 @@ func (p Package) Status(repoDir string) (Status, error) {
 // config files hold now. Only the entry's content counts, not its layout.
 func (p Package) checkEntries(repoDir string) (edited, missing bool, err error) {
 	for file, entries := range p.MCP {
-		data, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(file)))
-		if errors.Is(err, fs.ErrNotExist) {
-			data = nil
-		} else if err != nil {
-			return false, false, err
-		}
-		servers, err := mcpconfig.Read(file, data)
+		servers, err := mcpconfig.ReadFile(repoDir, file)
 		if err != nil {
 			return false, false, err
 		}

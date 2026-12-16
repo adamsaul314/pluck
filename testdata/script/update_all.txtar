@@ -1,0 +1,41 @@
+# update with no argument updates every installed package, in name order,
+# and reports packages that are already at their latest release.
+release market alpha-v1.0.0 beta-v1.0.0
+cp alpha2.md market/plugins/alpha/skills/a/SKILL.md
+release market alpha-v1.1.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install alpha@1.0.0
+exec pluck install beta
+exec pluck update
+cmp stdout ../want.txt
+cmp .claude/skills/a/SKILL.md ../alpha2.md
+
+-- want.txt --
+alpha 1.0.0 → 1.1.0
+beta 1.0.0 (up to date)
+-- alpha2.md --
+---
+name: a
+description: A
+---
+Alpha two.
+-- market/plugins/alpha/pluck.yaml --
+name: alpha
+description: A
+-- market/plugins/alpha/skills/a/SKILL.md --
+---
+name: a
+description: A
+---
+Alpha one.
+-- market/plugins/beta/pluck.yaml --
+name: beta
+description: B
+-- market/plugins/beta/skills/b/SKILL.md --
+---
+name: b
+description: B
+---
+Beta.
+-- repo/.keep --

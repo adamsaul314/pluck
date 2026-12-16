@@ -1,0 +1,39 @@
+# --force overwrites edited files, and deletes edited files the new version
+# drops, then succeeds.
+release market code-review-v1.0.0
+cp v2.md market/plugins/code-review/skills/review/SKILL.md
+rm market/plugins/code-review/skills/review/notes.md
+release market code-review-v2.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install code-review@1.0.0
+cp ../mine.md .claude/skills/review/SKILL.md
+cp ../mine.md .claude/skills/review/notes.md
+
+exec pluck update --force code-review
+stdout '^code-review 1.0.0 → 2.0.0$'
+cmp .claude/skills/review/SKILL.md ../v2.md
+! exists .claude/skills/review/notes.md
+exec pluck list
+stdout '^code-review  2.0.0    ok$'
+
+-- mine.md --
+My edits.
+-- v2.md --
+---
+name: review
+description: Review
+---
+Two.
+-- market/plugins/code-review/pluck.yaml --
+name: code-review
+description: Review
+-- market/plugins/code-review/skills/review/SKILL.md --
+---
+name: review
+description: Review
+---
+One.
+-- market/plugins/code-review/skills/review/notes.md --
+Notes.
+-- repo/.keep --

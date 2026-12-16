@@ -70,7 +70,7 @@ func install(out io.Writer, arg string, dryRun bool) error {
 		return userErrorf("%s@%s is not a valid package: %v", name, rel.Version, err)
 	}
 
-	pl, err := plan.Install(lock, name, repoDir, harness.Claude(pkg))
+	pl, err := plan.Install(lock, name, repoDir, harness.Claude(pkg), false)
 	if err != nil {
 		return err
 	}

@@ -28,6 +28,12 @@ type userError struct{ msg string }
 
 func (e *userError) Error() string { return e.msg }
 
+// skippedError reports that some of a command's work was skipped because of
+// the user's own edits, while the rest succeeded; it exits with code 3.
+type skippedError struct{ msg string }
+
+func (e *skippedError) Error() string { return e.msg }
+
 func userErrorf(format string, a ...any) error {
 	return &userError{msg: fmt.Sprintf(format, a...)}
 }
@@ -43,7 +49,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.AddCommand(newInitCmd(), newInstallCmd(), newListCmd(), newRemoveCmd())
+	root.AddCommand(newInitCmd(), newInstallCmd(), newListCmd(), newRemoveCmd(), newUpdateCmd())
 
 	err := root.Execute()
 	if err == nil {
@@ -53,6 +59,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	var ue *userError
 	if errors.As(err, &ue) {
 		return exitUser
+	}
+	var se *skippedError
+	if errors.As(err, &se) {
+		return exitConflict
 	}
 	var ce *plan.ConflictError
 	if errors.As(err, &ce) {

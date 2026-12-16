@@ -61,8 +61,11 @@ func (e *ConflictError) OnlyEdits() bool {
 // folder, e.g. .claude/skills/<name>.
 const itemDepth = 3
 
-// Install plans writing package name's rendered files into the repo at repoDir.
-func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File) (Plan, error) {
+// Install plans putting package name's rendered files into the repo at
+// repoDir. If the package is already installed, files it no longer renders
+// are deleted. The user's edits to the package's files are conflicts unless
+// force is set.
+func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File, force bool) (Plan, error) {
 	owner := map[string]string{}
 	for pkgName, pkg := range lock.Packages {
 		for path := range pkg.Files {
@@ -70,7 +73,7 @@ func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File) (P
 		}
 	}
 	edited := map[string]bool{}
-	if pkg, ok := lock.Packages[name]; ok {
+	if pkg, ok := lock.Packages[name]; ok && !force {
 		paths, err := pkg.EditedFiles(repoDir)
 		if err != nil {
 			return Plan{}, err
@@ -91,7 +94,7 @@ func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File) (P
 		case owned && installedBy != name:
 			conflicts = append(conflicts, Conflict{Path: f.Path, Reason: "already installed by " + installedBy + "; remove it first"})
 		case owned && edited[f.Path]:
-			conflicts = append(conflicts, Conflict{Path: f.Path, Reason: "edited since pluck installed it; undo the edit or remove the package first", Edited: true})
+			conflicts = append(conflicts, Conflict{Path: f.Path, Reason: "edited since pluck installed it; re-run with --force to overwrite your edits", Edited: true})
 		case !owned:
 			found, err := exists(repoDir, f.Path)
 			if err != nil {
@@ -101,6 +104,20 @@ func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File) (P
 				conflicts = append(conflicts, Conflict{Path: f.Path, Reason: "exists and is not managed by pluck; rename or delete it first"})
 			}
 		}
+	}
+	rendering := map[string]bool{}
+	for _, f := range rendered {
+		rendering[f.Path] = true
+	}
+	var deletes []string
+	for _, path := range slices.Sorted(maps.Keys(lock.Packages[name].Files)) {
+		if rendering[path] {
+			continue
+		}
+		if edited[path] {
+			conflicts = append(conflicts, Conflict{Path: path, Reason: "edited since pluck installed it, and the new version drops it; re-run with --force to delete it anyway", Edited: true})
+		}
+		deletes = append(deletes, path)
 	}
 	for _, dir := range slices.Sorted(maps.Keys(itemDirs)) {
 		foreign, err := hasUnownedFiles(repoDir, dir, owner)
@@ -114,7 +131,7 @@ func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File) (P
 	if len(conflicts) > 0 {
 		return Plan{}, &ConflictError{Conflicts: conflicts}
 	}
-	return Plan{Writes: rendered}, nil
+	return Plan{Writes: rendered, Deletes: deletes}, nil
 }
 
 // Remove plans deleting every file the lockfile records for package name in

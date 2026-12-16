@@ -132,6 +132,20 @@ func sharedSkills(pkg *plugin.Package) []files.File {
 	return out
 }
 
+// mcpEntries renders each of a package's MCP servers with an adapter's
+// translate function, as entries in that adapter's config file.
+func mcpEntries[T any](pkg *plugin.Package, file string, translate func(plugin.MCPServer) T) ([]mcpconfig.Entry, error) {
+	var entries []mcpconfig.Entry
+	for _, s := range pkg.MCPServers {
+		value, err := mcpconfig.Canonical(translate(s))
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, mcpconfig.Entry{File: file, Name: s.Name, Value: value})
+	}
+	return entries, nil
+}
+
 // mapTools translates an agent's neutral tool words through an adapter's
 // table, keeping first-seen order and dropping duplicates. A word missing
 // from the table is an error rather than a silently dropped tool.

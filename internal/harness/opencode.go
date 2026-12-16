@@ -2,7 +2,6 @@ package harness
 
 import (
 	"path"
-	"regexp"
 	"slices"
 
 	"github.com/adamsaul314/pluck/internal/files"
@@ -29,13 +28,9 @@ func renderOpenCode(pkg *plugin.Package) (Rendered, error) {
 		}
 		out = append(out, files.File{Path: path.Join(".opencode/commands", c.Name+".md"), Data: data})
 	}
-	var entries []mcpconfig.Entry
-	for _, s := range pkg.MCPServers {
-		value, err := mcpconfig.Canonical(openCodeMCPServer(s))
-		if err != nil {
-			return Rendered{}, err
-		}
-		entries = append(entries, mcpconfig.Entry{File: mcpconfig.OpenCodeFile, Name: s.Name, Value: value})
+	entries, err := mcpEntries(pkg, mcpconfig.OpenCodeFile, openCodeMCPServer)
+	if err != nil {
+		return Rendered{}, err
 	}
 	return Rendered{Files: out, Entries: entries}, nil
 }
@@ -50,13 +45,9 @@ type openCodeMCPEntry struct {
 	Headers     map[string]string `json:"headers,omitempty"`
 }
 
-// envPlaceholder matches a ${VAR} placeholder (the only form validation
-// allows).
-var envPlaceholder = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
-
 // openCodeEnv rewrites ${VAR} as OpenCode's {env:VAR}.
 func openCodeEnv(s string) string {
-	return envPlaceholder.ReplaceAllString(s, "{env:$1}")
+	return plugin.EnvPlaceholder.ReplaceAllString(s, "{env:$1}")
 }
 
 func openCodeEnvMap(m map[string]string) map[string]string {

@@ -26,13 +26,9 @@ func renderClaude(pkg *plugin.Package) (Rendered, error) {
 		}
 		out = append(out, files.File{Path: path.Join(".claude/skills", c.Name, "SKILL.md"), Data: data})
 	}
-	var entries []mcpconfig.Entry
-	for _, s := range pkg.MCPServers {
-		value, err := mcpconfig.Canonical(claudeMCPServer(s))
-		if err != nil {
-			return Rendered{}, err
-		}
-		entries = append(entries, mcpconfig.Entry{File: mcpconfig.ClaudeFile, Name: s.Name, Value: value})
+	entries, err := mcpEntries(pkg, mcpconfig.ClaudeFile, claudeMCPServer)
+	if err != nil {
+		return Rendered{}, err
 	}
 	return Rendered{Files: out, Entries: entries}, nil
 }

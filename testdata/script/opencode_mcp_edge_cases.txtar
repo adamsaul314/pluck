@@ -1,0 +1,93 @@
+# opencode.json edge cases, matching the .mcp.json rules.
+release market gh-v1.0.0
+
+# A repo that uses opencode.jsonc gets its servers there, not in a second
+# opencode.json; names in it are protected like any other.
+cd jsonc
+exec pluck init --harness opencode --marketplace ../market
+cp opencode.jsonc ../jsonc-before.json
+exec pluck install gh
+! exists opencode.json
+grep '^      "github": \{$' opencode.jsonc
+grep '^            opencode\.jsonc:$' pluck.lock
+exec pluck remove gh
+cmp opencode.jsonc ../jsonc-before.json
+
+cd ../jsonc-taken
+exec pluck init --harness opencode --marketplace ../market
+exits 2 pluck install gh
+stderr 'opencode\.jsonc server github: a server with this name exists'
+! exists opencode.json
+
+# A null or non-object container is the user's to fix: exit 2.
+cd ../null
+exec pluck init --harness opencode --marketplace ../market
+exits 2 pluck install gh
+stderr 'opencode\.json: mcp must be a JSON object; fix the file and re-run'
+
+cd ../not-object
+exec pluck init --harness opencode --marketplace ../market
+exits 2 pluck install gh
+stderr 'opencode\.json: mcp\.servers must be a JSON object; fix the file and re-run'
+
+# Windows line endings round-trip.
+cd ../crlf
+exec pluck init --harness opencode --marketplace ../market
+crlf opencode.json
+cp opencode.json ../crlf-before.json
+exec pluck install gh
+! grep '[^\r]\n' opencode.json
+exec pluck remove gh
+cmp opencode.json ../crlf-before.json
+
+# The "pluck created it" record doesn't outlive the file.
+cd ../stale
+exec pluck init --harness opencode --marketplace ../market
+exec pluck install gh
+rm opencode.json
+exec pluck remove gh
+cp ../users-own.json opencode.json
+exec pluck install gh
+exec pluck remove gh
+cmp opencode.json ../users-own.json
+
+-- users-own.json --
+{
+  // my own now
+  "mcp": { "servers": {} }
+}
+-- jsonc/opencode.jsonc --
+{
+  // jsonc config
+  "theme": "dark",
+  "mcp": {
+    "servers": {
+      "mine": { "type": "local", "command": ["mine"] }
+    }
+  }
+}
+-- jsonc-taken/opencode.jsonc --
+{ "mcp": { "servers": { "github": { "type": "local", "command": ["gh"] } } } }
+-- null/opencode.json --
+{ "mcp": null }
+-- not-object/opencode.json --
+{ "mcp": { "servers": [] } }
+-- crlf/opencode.json --
+{
+  "theme": "dark",
+  "mcp": {
+    "servers": {
+      "mine": { "type": "local", "command": ["mine"] },
+    },
+  },
+}
+-- stale/.keep --
+-- market/plugins/gh/pluck.yaml --
+name: gh
+description: GitHub MCP
+-- market/plugins/gh/mcp.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://api.example.com/mcp" }
+  }
+}

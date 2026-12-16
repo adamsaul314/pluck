@@ -58,16 +58,43 @@ func Canonical(v any) ([]byte, error) {
 // containers says where each config file keeps its servers: the path of
 // object keys from the top level.
 var containers = map[string][]string{
-	ClaudeFile:   {"mcpServers"},
-	OpenCodeFile: {"mcp", "servers"},
+	ClaudeFile:        {"mcpServers"},
+	OpenCodeFile:      {"mcp", "servers"},
+	openCodeJSONCFile: {"mcp", "servers"},
+}
+
+// openCodeJSONCFile is the commented variant of OpenCode's config, used
+// instead of opencode.json when a repo already has it.
+const openCodeJSONCFile = "opencode.jsonc"
+
+// alternates are the other names a config file may already exist under.
+var alternates = map[string]string{OpenCodeFile: openCodeJSONCFile}
+
+// Locate returns the config file pluck should edit for file in repoDir: file
+// itself, unless it doesn't exist and an alternate name for it does (such as
+// opencode.jsonc for opencode.json).
+func Locate(repoDir, file string) (string, error) {
+	alt, ok := alternates[file]
+	if !ok {
+		return file, nil
+	}
+	for _, name := range []string{file, alt} {
+		_, err := os.Stat(filepath.Join(repoDir, filepath.FromSlash(name)))
+		if err == nil {
+			return name, nil
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+	}
+	return file, nil
 }
 
 // containerOf returns the path to file's servers object.
-func containerOf(file string) []string {
+func containerOf(file string) ([]string, error) {
 	if path, ok := containers[file]; ok {
-		return path
+		return path, nil
 	}
-	return []string{"mcpServers"}
+	return nil, fmt.Errorf("pluck doesn't know where %s keeps MCP servers", file)
 }
 
 // pointer is the JSON Pointer (RFC 6901) for a key path.
@@ -102,8 +129,7 @@ func invalid(file, problem string) error {
 
 // emptyConfig is the file pluck creates when a repo has none: just the
 // (empty) servers object at the file's container path.
-func emptyConfig(file string) []byte {
-	keys := containerOf(file)
+func emptyConfig(keys []string) []byte {
 	var b strings.Builder
 	b.WriteString("{\n")
 	for i, k := range keys {
@@ -125,14 +151,17 @@ func emptyConfig(file string) []byte {
 // serversObject walks a standardized document to its servers object. It
 // returns nil (no servers) if any level is missing.
 func serversObject(file string, std []byte) (map[string]json.RawMessage, error) {
+	keys, err := containerOf(file)
+	if err != nil {
+		return nil, err
+	}
 	var level map[string]json.RawMessage
 	if err := json.Unmarshal(std, &level); err != nil || level == nil {
 		return nil, invalid(file, "the top level must be a JSON object")
 	}
-	keys := containerOf(file)
 	for i, k := range keys {
 		raw, ok := level[k]
-		if !ok || string(raw) == "null" {
+		if !ok {
 			return nil, nil
 		}
 		var next map[string]json.RawMessage
@@ -156,11 +185,11 @@ func Read(file string, data []byte) (map[string][]byte, error) {
 	if err != nil {
 		return nil, invalid(file, "not valid JSON ("+err.Error()+")")
 	}
-	raws, err := serversObject(file, std)
+	rawServers, err := serversObject(file, std)
 	if err != nil {
 		return nil, err
 	}
-	for name, raw := range raws {
+	for name, raw := range rawServers {
 		var v any
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return nil, fmt.Errorf("%s: server %s: %w", file, name, err)
@@ -185,8 +214,12 @@ type Change struct {
 // the file doesn't exist yet: Edit starts from an empty config. It reports
 // whether the result holds nothing but an empty servers object.
 func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, err error) {
+	keys, err := containerOf(file)
+	if err != nil {
+		return nil, false, err
+	}
 	if data == nil {
-		data = emptyConfig(file)
+		data = emptyConfig(keys)
 	}
 	if _, err := Read(file, data); err != nil {
 		return nil, false, err
@@ -200,7 +233,6 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 	if err != nil {
 		return nil, false, invalid(file, "not valid JSON ("+err.Error()+")")
 	}
-	keys := containerOf(file)
 	prefix := pointer(keys)
 	existing := map[string]bool{}
 	trailingComma := false
@@ -217,12 +249,12 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 		}
 	}
 	// Add any missing levels of the container path, outermost first.
-	firstAdded := len(keys)
+	firstMissing := len(keys) // index of the first level pluck adds
 	var ops []map[string]any
 	for i := range keys {
 		if v.Find(pointer(keys[:i+1])) == nil {
-			if firstAdded == len(keys) {
-				firstAdded = i
+			if firstMissing == len(keys) {
+				firstMissing = i
 			}
 			ops = append(ops, map[string]any{"op": "add", "path": pointer(keys[:i+1]), "value": map[string]any{}})
 		}
@@ -249,7 +281,7 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 		if err := v.Patch(patch); err != nil {
 			return nil, false, fmt.Errorf("editing %s: %w", file, err)
 		}
-		if err := tidy(&v, keys, changes, existing, firstAdded); err != nil {
+		if err := tidy(&v, keys, changes, existing, firstMissing); err != nil {
 			return nil, false, fmt.Errorf("editing %s: %w", file, err)
 		}
 		keepTrailingComma(&v, prefix, trailingComma)
@@ -258,13 +290,13 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 	if crlf {
 		out = bytes.ReplaceAll(out, []byte("\n"), []byte("\r\n"))
 	}
-	empty, err = onlyEmptyContainer(file, bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")))
+	empty, err = onlyEmptyContainer(file, keys, bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")))
 	return out, empty, err
 }
 
 // onlyEmptyContainer reports whether a config holds nothing but the
 // container path ending in an empty servers object.
-func onlyEmptyContainer(file string, data []byte) (bool, error) {
+func onlyEmptyContainer(file string, keys []string, data []byte) (bool, error) {
 	std, err := hujson.Standardize(append([]byte(nil), data...))
 	if err != nil {
 		return false, err
@@ -273,7 +305,7 @@ func onlyEmptyContainer(file string, data []byte) (bool, error) {
 	if err := json.Unmarshal(std, &level); err != nil {
 		return false, invalid(file, "the top level must be a JSON object")
 	}
-	for _, k := range containerOf(file) {
+	for _, k := range keys {
 		raw, ok := level[k]
 		if len(level) != 1 || !ok {
 			return false, nil
@@ -291,7 +323,7 @@ func onlyEmptyContainer(file string, data []byte) (bool, error) {
 // indented to match its neighbours, each new server on its own line, and the
 // closing brace of a previously empty servers object back on its own line.
 // Nothing else in the file is touched.
-func tidy(v *hujson.Value, keys []string, changes []Change, existing map[string]bool, firstAdded int) error {
+func tidy(v *hujson.Value, keys []string, changes []Change, existing map[string]bool, firstMissing int) error {
 	obj, ok := v.Value.(*hujson.Object)
 	if !ok {
 		return fmt.Errorf("the top level must be a JSON object")
@@ -306,7 +338,7 @@ func tidy(v *hujson.Value, keys []string, changes []Change, existing map[string]
 		if !ok {
 			memberIndent = indent + "  "
 		}
-		if i >= firstAdded {
+		if i >= firstMissing {
 			m.Name.BeforeExtra = onNewLine(m.Name.BeforeExtra, memberIndent)
 			m.Value.BeforeExtra = hujson.Extra(" ")
 			if !bytes.Contains(obj.AfterExtra, []byte("\n")) {

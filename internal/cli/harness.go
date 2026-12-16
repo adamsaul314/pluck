@@ -18,10 +18,7 @@ import (
 )
 
 func newHarnessCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "harness",
-		Short: "Change which harnesses this repo targets",
-	}
+	cmd := commandGroup("harness", "Change which harnesses this repo targets")
 	cmd.AddCommand(newHarnessAddCmd(), newHarnessRemoveCmd())
 	return cmd
 }
@@ -125,11 +122,7 @@ func harnessAdd(out io.Writer, h string, dryRun bool) error {
 	if slices.Contains(lock.Harnesses, h) {
 		return userErrorf("harness %s is already declared", h)
 	}
-	repoDir, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	mp, err := marketplace.Fetch(lock.Marketplace, repoDir)
+	mp, repoDir, err := fetchMarketplace(lock.Marketplace)
 	if err != nil {
 		return err
 	}

@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"slices"
 
 	"github.com/spf13/cobra"
 
 	"github.com/adamsaul314/pluck/internal/lockfile"
+	"github.com/adamsaul314/pluck/internal/marketplace"
 	"github.com/adamsaul314/pluck/internal/mcpconfig"
 	"github.com/adamsaul314/pluck/internal/plan"
 )
@@ -60,7 +62,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.AddCommand(newInitCmd(), newInstallCmd(), newListCmd(), newRemoveCmd(), newUpdateCmd(), newHarnessCmd())
+	root.AddCommand(newInitCmd(), newInstallCmd(), newListCmd(), newRemoveCmd(), newUpdateCmd(), newHarnessCmd(), newMarketplaceCmd())
 
 	err := root.Execute()
 	if err == nil {
@@ -109,5 +111,33 @@ func printPlan(out io.Writer, pl plan.Plan) {
 			verb = "remove"
 		}
 		_, _ = fmt.Fprintf(out, "  %s server %s in %s\n", verb, e.Name, e.File)
+	}
+}
+
+// fetchMarketplace brings the marketplace at source up to date in the
+// per-machine cache, resolving a relative path against the repo root (the
+// current directory).
+func fetchMarketplace(source string) (*marketplace.Marketplace, string, error) {
+	repoDir, err := os.Getwd()
+	if err != nil {
+		return nil, "", err
+	}
+	mp, err := marketplace.Fetch(source, repoDir)
+	return mp, repoDir, err
+}
+
+// commandGroup is a command that only holds subcommands: run bare it shows
+// help, and an unknown subcommand is a user error rather than silent help.
+func commandGroup(use, short string) *cobra.Command {
+	return &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return userErrorf("unknown command %q for %q; see `%s --help`", args[0], cmd.CommandPath(), cmd.CommandPath())
+			}
+			return cmd.Help()
+		},
 	}
 }

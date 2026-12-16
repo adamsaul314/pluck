@@ -1,0 +1,19 @@
+# marketplace set refuses a missing source or the repo itself; unknown
+# subcommands of command groups are errors, not silent help.
+cd repo
+exec pluck init --harness claude --marketplace ../market
+cp pluck.lock ../before.lock
+
+exits 2 pluck marketplace set ''
+stderr 'give the git URL or local path of your marketplace repo'
+exits 2 pluck marketplace set .
+stderr 'the marketplace can.t be this repo itself'
+cmp pluck.lock ../before.lock
+
+exits 2 pluck marketplace bogus
+stderr 'unknown command "bogus" for "pluck marketplace"'
+exits 2 pluck harness bogus
+stderr 'unknown command "bogus" for "pluck harness"'
+
+-- repo/.git/HEAD --
+ref: refs/heads/main

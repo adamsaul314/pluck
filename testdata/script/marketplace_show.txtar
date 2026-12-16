@@ -1,0 +1,4 @@
+# marketplace show prints the repo's marketplace, offline.
+exec pluck init --harness claude --marketplace git@github.com:me/plugins.git
+exec pluck marketplace show
+stdout '^git@github.com:me/plugins.git$'

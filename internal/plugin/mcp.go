@@ -43,7 +43,9 @@ var (
 	unknownJSONField = regexp.MustCompile(`unknown field "([^"]+)"`)
 	placeholder      = regexp.MustCompile(`\$\{[^}]*\}`)
 	barePlaceholder  = regexp.MustCompile(`\$([A-Za-z_][A-Za-z0-9_]*)`)
-	plainPlaceholder = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_]*\}$`)
+	// EnvPlaceholder is the one placeholder form MCP servers may use, ${VAR};
+	// adapters translate it into their harness's syntax.
+	EnvPlaceholder = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 )
 
 func loadMCP(data []byte) ([]MCPServer, error) {
@@ -107,7 +109,7 @@ func (s MCPServer) validate() error {
 			return fmt.Errorf("server %s: %q isn't portable: write it as ${%s}", s.Name, m[0], m[1])
 		}
 		for _, ref := range placeholder.FindAllString(v, -1) {
-			if !plainPlaceholder.MatchString(ref) {
+			if EnvPlaceholder.FindString(ref) != ref {
 				return fmt.Errorf("server %s: %q isn't portable: use a plain ${VAR} placeholder, which every harness can fill from the environment", s.Name, ref)
 			}
 		}

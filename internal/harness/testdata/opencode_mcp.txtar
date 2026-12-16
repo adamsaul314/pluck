@@ -1,0 +1,42 @@
+harness: opencode
+-- in/pluck.yaml --
+name: pkg
+description: Test package
+-- in/mcp.json --
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://${GH_HOST}/mcp?org=a&team=b",
+      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" }
+    },
+    "everything": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "server-everything", "--root=${PROJECT_ROOT}"],
+      "env": { "TOKEN": "${MY_TOKEN}", "MODE": "fast" }
+    }
+  }
+}
+-- want/opencode.json#everything --
+{
+  "command": [
+    "npx",
+    "-y",
+    "server-everything",
+    "--root={env:PROJECT_ROOT}"
+  ],
+  "environment": {
+    "MODE": "fast",
+    "TOKEN": "{env:MY_TOKEN}"
+  },
+  "type": "local"
+}
+-- want/opencode.json#github --
+{
+  "headers": {
+    "Authorization": "Bearer {env:GITHUB_TOKEN}"
+  },
+  "type": "remote",
+  "url": "https://{env:GH_HOST}/mcp?org=a&team=b"
+}

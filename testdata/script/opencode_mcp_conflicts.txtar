@@ -1,0 +1,38 @@
+# opencode.json follows the same ownership rules as .mcp.json: a server name
+# the user already has blocks the install, and hand edits show in list.
+release market gh-v1.0.0
+
+cd taken
+exec pluck init --harness opencode --marketplace ../market
+cp opencode.json ../taken-before.json
+exits 2 pluck install gh
+stderr 'opencode\.json server github: a server with this name exists and is not managed by pluck'
+cmp opencode.json ../taken-before.json
+
+cd ../drift
+exec pluck init --harness opencode --marketplace ../market
+exec pluck install gh
+cp ../edited.json opencode.json
+exec pluck list
+stdout '^gh +1.0.0 +modified$'
+exits 3 pluck remove gh
+stderr 'opencode\.json server github: edited since pluck installed it'
+
+-- taken/opencode.json --
+{
+  "mcp": { "servers": { "github": { "type": "local", "command": ["my-gh"] } } }
+}
+-- drift/.keep --
+-- edited.json --
+{
+  "mcp": { "servers": { "github": { "type": "remote", "url": "https://elsewhere.example.com/mcp" } } }
+}
+-- market/plugins/gh/pluck.yaml --
+name: gh
+description: GitHub MCP
+-- market/plugins/gh/mcp.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://api.example.com/mcp" }
+  }
+}

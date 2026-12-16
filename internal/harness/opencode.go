@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/adamsaul314/pluck/internal/files"
+	"github.com/adamsaul314/pluck/internal/mcpconfig"
 	"github.com/adamsaul314/pluck/internal/plugin"
 )
 
@@ -27,7 +28,50 @@ func renderOpenCode(pkg *plugin.Package) (Rendered, error) {
 		}
 		out = append(out, files.File{Path: path.Join(".opencode/commands", c.Name+".md"), Data: data})
 	}
-	return Rendered{Files: out}, nil
+	entries, err := mcpEntries(pkg, mcpconfig.OpenCodeFile, openCodeMCPServer)
+	if err != nil {
+		return Rendered{}, err
+	}
+	return Rendered{Files: out, Entries: entries}, nil
+}
+
+// openCodeMCPEntry is a server in opencode.json's mcp.servers, in the shape
+// `opencode mcp add` itself writes (verified in ticket #2).
+type openCodeMCPEntry struct {
+	Type        string            `json:"type"`
+	Command     []string          `json:"command,omitempty"`
+	Environment map[string]string `json:"environment,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+}
+
+// openCodeEnv rewrites ${VAR} as OpenCode's {env:VAR}.
+func openCodeEnv(s string) string {
+	return plugin.EnvPlaceholder.ReplaceAllString(s, "{env:$1}")
+}
+
+func openCodeEnvMap(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = openCodeEnv(v)
+	}
+	return out
+}
+
+// openCodeMCPServer translates a server: stdio becomes "local" with the
+// command and its arguments as one array, http becomes "remote".
+func openCodeMCPServer(s plugin.MCPServer) openCodeMCPEntry {
+	if s.Type == "stdio" {
+		command := []string{openCodeEnv(s.Command)}
+		for _, arg := range s.Args {
+			command = append(command, openCodeEnv(arg))
+		}
+		return openCodeMCPEntry{Type: "local", Command: command, Environment: openCodeEnvMap(s.Env)}
+	}
+	return openCodeMCPEntry{Type: "remote", URL: openCodeEnv(s.URL), Headers: openCodeEnvMap(s.Headers)}
 }
 
 // openCodeActions maps each neutral tool word to OpenCode V2 permission

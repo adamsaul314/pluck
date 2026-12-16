@@ -137,7 +137,16 @@ func Sync(lock lockfile.Lock, name, repoDir string, rendered []files.File, entri
 			conflicts = append(conflicts, Conflict{Path: dir, Reason: "folder holds files not managed by pluck; rename or delete it first"})
 		}
 	}
-	entryChanges, entryConflicts, err := planEntries(lock, name, repoDir, entries, opts.Force, "re-run with --force to overwrite your edits")
+	located := make([]mcpconfig.Entry, len(entries))
+	for i, e := range entries {
+		file, err := mcpconfig.Locate(repoDir, e.File)
+		if err != nil {
+			return Plan{}, err
+		}
+		e.File = file
+		located[i] = e
+	}
+	entryChanges, entryConflicts, err := planEntries(lock, name, repoDir, located, opts.Force, "re-run with --force to overwrite your edits")
 	if err != nil {
 		return Plan{}, err
 	}

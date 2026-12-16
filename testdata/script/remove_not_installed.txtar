@@ -1,0 +1,6 @@
+# Removing a package that isn't installed is a user error and changes nothing.
+exec pluck init --harness claude --marketplace ../market
+cp pluck.lock original.lock
+exits 2 pluck remove ghost
+stderr 'ghost is not installed'
+cmp pluck.lock original.lock

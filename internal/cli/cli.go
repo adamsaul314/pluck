@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 
 	"github.com/spf13/cobra"
+
+	"github.com/adamsaul314/pluck/internal/lockfile"
 )
 
 // Exit codes, as documented in the spec.
@@ -37,7 +40,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.AddCommand(newInitCmd(), newInstallCmd())
+	root.AddCommand(newInitCmd(), newInstallCmd(), newListCmd(), newRemoveCmd())
 
 	err := root.Execute()
 	if err == nil {
@@ -49,4 +52,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return exitUser
 	}
 	return exitUnexpected
+}
+
+// readLock loads pluck.lock from the current directory.
+func readLock() (lockfile.Lock, error) {
+	lock, err := lockfile.Read(lockfile.FileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return lockfile.Lock{}, userErrorf("no %s here: run `pluck init` first", lockfile.FileName)
+	}
+	return lock, err
 }

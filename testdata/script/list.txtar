@@ -1,0 +1,34 @@
+# list shows each installed package with its version and status, using only
+# pluck.lock: it works even with the marketplace gone.
+release market code-review-v1.2.0 tools-v0.3.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install code-review
+exec pluck install tools
+rm ../market
+exec pluck list
+cmp stdout ../want.txt
+
+-- want.txt --
+PACKAGE      VERSION  STATUS
+code-review  1.2.0    ok
+tools        0.3.0    ok
+-- market/plugins/code-review/pluck.yaml --
+name: code-review
+description: Review
+-- market/plugins/code-review/skills/review/SKILL.md --
+---
+name: review
+description: Review
+---
+Review.
+-- market/plugins/tools/pluck.yaml --
+name: tools
+description: Tools
+-- market/plugins/tools/skills/lint/SKILL.md --
+---
+name: lint
+description: Lint
+---
+Lint.
+-- repo/.keep --

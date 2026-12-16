@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -61,8 +59,7 @@ func install(name string) error {
 		if err := writeFile(f); err != nil {
 			return err
 		}
-		sum := sha256.Sum256(f.Data)
-		hashes[f.Path] = "sha256:" + hex.EncodeToString(sum[:])
+		hashes[f.Path] = lockfile.Digest(f.Data)
 	}
 	lock.Packages[name] = lockfile.Package{Version: rel.Version, SHA: rel.SHA, Files: hashes}
 	return lockfile.Write(lockfile.FileName, lock)
@@ -78,13 +75,4 @@ func writeFile(f files.File) error {
 		mode = 0o755
 	}
 	return os.WriteFile(path, f.Data, mode)
-}
-
-// readLock loads pluck.lock from the current directory.
-func readLock() (lockfile.Lock, error) {
-	lock, err := lockfile.Read(lockfile.FileName)
-	if errors.Is(err, fs.ErrNotExist) {
-		return lockfile.Lock{}, userErrorf("no %s here: run `pluck init` first", lockfile.FileName)
-	}
-	return lock, err
 }

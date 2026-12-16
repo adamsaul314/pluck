@@ -4,8 +4,13 @@ package lockfile
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 )
@@ -29,6 +34,41 @@ type Package struct {
 	Version string            `yaml:"version"`
 	SHA     string            `yaml:"sha"`
 	Files   map[string]string `yaml:"files"`
+}
+
+// Status is how an installed package's files on disk compare with the
+// hashes recorded for them.
+type Status string
+
+// The possible statuses. A deleted file outranks an edited one.
+const (
+	StatusOK       Status = "ok"
+	StatusModified Status = "modified"
+	StatusMissing  Status = "missing"
+)
+
+// Status checks the package's files, at paths relative to repoDir, against
+// their recorded hashes.
+func (p Package) Status(repoDir string) (Status, error) {
+	status := StatusOK
+	for path, digest := range p.Files {
+		data, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(path)))
+		if errors.Is(err, fs.ErrNotExist) {
+			return StatusMissing, nil
+		} else if err != nil {
+			return "", err
+		}
+		if Digest(data) != digest {
+			status = StatusModified
+		}
+	}
+	return status, nil
+}
+
+// Digest returns the content hash pluck records for a file.
+func Digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // New returns an empty lock for a freshly initialised repo.

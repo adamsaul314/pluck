@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -24,10 +23,8 @@ func newInitCmd() *cobra.Command {
 			if len(harnesses) == 0 {
 				return userErrorf("--harness is required: list the harnesses this repo uses, e.g. --harness claude")
 			}
-			for _, h := range harnesses {
-				if !slices.Contains(harness.Names, harness.Name(h)) {
-					return userErrorf("unknown harness %q: supported harnesses are %s", h, harnessList())
-				}
+			if _, err := harness.Parse(harnesses); err != nil {
+				return userErrorf("%v", err)
 			}
 			if marketplace == "" {
 				return userErrorf("--marketplace is required: give the git URL or local path of your marketplace repo")
@@ -42,16 +39,7 @@ func newInitCmd() *cobra.Command {
 			return lockfile.Write(lockfile.FileName, lockfile.New(marketplace, harnesses))
 		},
 	}
-	cmd.Flags().StringSliceVar(&harnesses, "harness", nil, "comma-separated harnesses this repo targets ("+harnessList()+")")
+	cmd.Flags().StringSliceVar(&harnesses, "harness", nil, "comma-separated harnesses this repo targets ("+harness.List()+")")
 	cmd.Flags().StringVar(&marketplace, "marketplace", "", "git URL or local path of the marketplace repo")
 	return cmd
-}
-
-// harnessList is the supported harness names, comma-separated.
-func harnessList() string {
-	names := make([]string, len(harness.Names))
-	for i, h := range harness.Names {
-		names[i] = string(h)
-	}
-	return strings.Join(names, ", ")
 }

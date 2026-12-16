@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -23,22 +24,47 @@ const (
 	Copilot Name = "copilot"
 )
 
+// renderers holds each harness's adapter. Copilot CLI reads agents and
+// skills from Claude's .claude/ folders (verified in ticket #2), so it
+// renders exactly the same files.
+var renderers = map[Name]func(*plugin.Package) ([]files.File, error){
+	Claude:  renderClaude,
+	Copilot: renderClaude,
+}
+
 // Names lists every harness, in the order help text shows them.
 var Names = []Name{Claude, Copilot}
+
+// List is the harness names, comma-separated, for messages and help.
+func List() string {
+	names := make([]string, len(Names))
+	for i, h := range Names {
+		names[i] = string(h)
+	}
+	return strings.Join(names, ", ")
+}
+
+// Parse checks harness names (as written in pluck.lock or on the command
+// line) and returns them as Names.
+func Parse(names []string) ([]Name, error) {
+	hs := make([]Name, len(names))
+	for i, n := range names {
+		if _, ok := renderers[Name(n)]; !ok {
+			return nil, fmt.Errorf("unknown harness %q: supported harnesses are %s", n, List())
+		}
+		hs[i] = Name(n)
+	}
+	return hs, nil
+}
 
 // Render renders a package for one harness, at paths relative to the repo
 // root.
 func Render(h Name, pkg *plugin.Package) ([]files.File, error) {
-	switch h {
-	case Claude:
-		return renderClaude(pkg)
-	case Copilot:
-		// Copilot CLI reads agents and skills from Claude's .claude/ folders
-		// (verified in ticket #2), so it needs exactly the same files.
-		return renderClaude(pkg)
-	default:
-		return nil, fmt.Errorf("unknown harness %q", h)
+	render, ok := renderers[h]
+	if !ok {
+		return nil, fmt.Errorf("unknown harness %q: supported harnesses are %s", h, List())
 	}
+	return render(pkg)
 }
 
 // RenderAll renders a package for every harness in hs and merges the result:
@@ -106,7 +132,11 @@ type claudeFrontmatter struct {
 func claudeAgent(a plugin.Agent) ([]byte, error) {
 	fm := claudeFrontmatter{Name: a.Name, Description: a.Description}
 	for _, word := range a.Tools {
-		for _, tool := range claudeTools[word] {
+		mapped, ok := claudeTools[word]
+		if !ok {
+			return nil, fmt.Errorf("agent %s: the Claude adapter has no mapping for tool %q", a.Name, word)
+		}
+		for _, tool := range mapped {
 			if !slices.Contains(fm.Tools, tool) {
 				fm.Tools = append(fm.Tools, tool)
 			}

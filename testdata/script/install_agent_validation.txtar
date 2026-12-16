@@ -1,12 +1,13 @@
 # Invalid agents are rejected at install with exit 2, naming the file and the
 # problem, and nothing is written.
-release market extra-field-v1.0.0 bad-name-v1.0.0 wrong-file-v1.0.0 bad-tool-v1.0.0 no-desc-v1.0.0 no-front-v1.0.0
+release market extra-field-v1.0.0 bad-name-v1.0.0 wrong-file-v1.0.0 bad-tool-v1.0.0 no-desc-v1.0.0 no-front-v1.0.0 empty-tools-v1.0.0 null-tools-v1.0.0 scalar-tools-v1.0.0 double-hyphen-v1.0.0
 cd repo
 exec pluck init --harness claude --marketplace ../market
 
 exits 2 pluck install extra-field
 stderr 'agents/a.md'
-stderr 'field model not found'
+stderr 'unknown field "model": agents allow only name, description, tools'
+! stderr 'plugin\.'
 
 exits 2 pluck install bad-name
 stderr 'agents/Bad_Name.md'
@@ -25,6 +26,18 @@ stderr 'description is required'
 
 exits 2 pluck install no-front
 stderr 'frontmatter'
+
+exits 2 pluck install empty-tools
+stderr 'tools must list at least one tool, or be left out to allow all tools'
+
+exits 2 pluck install null-tools
+stderr 'tools must list at least one tool, or be left out to allow all tools'
+
+exits 2 pluck install scalar-tools
+stderr 'tools must be a list, e.g. tools: \[read, search\]'
+
+exits 2 pluck install double-hyphen
+stderr 'invalid name "a--b"'
 
 ! exists .claude
 
@@ -79,4 +92,43 @@ name: no-front
 description: x
 -- market/plugins/no-front/agents/a.md --
 Just a prompt with no frontmatter.
+-- market/plugins/empty-tools/pluck.yaml --
+name: empty-tools
+description: x
+-- market/plugins/empty-tools/agents/a.md --
+---
+name: a
+description: A
+tools: []
+---
+A.
+-- market/plugins/null-tools/pluck.yaml --
+name: null-tools
+description: x
+-- market/plugins/null-tools/agents/a.md --
+---
+name: a
+description: A
+tools:
+---
+A.
+-- market/plugins/scalar-tools/pluck.yaml --
+name: scalar-tools
+description: x
+-- market/plugins/scalar-tools/agents/a.md --
+---
+name: a
+description: A
+tools: read
+---
+A.
+-- market/plugins/double-hyphen/pluck.yaml --
+name: double-hyphen
+description: x
+-- market/plugins/double-hyphen/agents/a--b.md --
+---
+name: a--b
+description: A
+---
+A.
 -- repo/.keep --

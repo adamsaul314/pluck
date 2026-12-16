@@ -89,11 +89,11 @@ func fetchRelease(mp *marketplace.Marketplace, req marketplace.Request, harnesse
 	if err != nil {
 		return marketplace.Release{}, nil, userErrorf("%s@%s is not a valid package: %v", rel.Package, rel.Version, err)
 	}
-	hs := make([]harness.Name, len(harnesses))
-	for i, h := range harnesses {
-		hs[i] = harness.Name(h)
+	declared, err := harness.Parse(harnesses)
+	if err != nil {
+		return marketplace.Release{}, nil, userErrorf("%s: %v", lockfile.FileName, err)
 	}
-	rendered, err := harness.RenderAll(hs, pkg)
+	rendered, err := harness.RenderAll(declared, pkg)
 	if err != nil {
 		return marketplace.Release{}, nil, err
 	}

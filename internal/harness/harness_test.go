@@ -84,3 +84,61 @@ func sortedKeys(m map[string]string) []string {
 	slices.Sort(keys)
 	return keys
 }
+
+// TestRenderTolerantFrontmatter checks agent files written by other editors
+// (Windows line endings, a byte-order mark, no final newline, an empty
+// prompt) render the same as a plain one.
+func TestRenderTolerantFrontmatter(t *testing.T) {
+	want := "---\nname: helper\ndescription: Helps\n---\n"
+	cases := map[string]string{
+		"crlf":               "---\r\nname: helper\r\ndescription: Helps\r\n---\r\n",
+		"bom":                "\uFEFF---\nname: helper\ndescription: Helps\n---\n",
+		"no final newline":   "---\nname: helper\ndescription: Helps\n---",
+		"plain empty prompt": "---\nname: helper\ndescription: Helps\n---\n",
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			pkg, err := plugin.Load("pkg", []files.File{
+				{Path: "pluck.yaml", Data: []byte("name: pkg\ndescription: P\n")},
+				{Path: "agents/helper.md", Data: []byte(src)},
+			})
+			if err != nil {
+				t.Fatalf("loading: %v", err)
+			}
+			for _, h := range harness.Names {
+				rendered, err := harness.Render(h, pkg)
+				if err != nil {
+					t.Fatalf("%s: %v", h, err)
+				}
+				if got := string(rendered[0].Data); got != want {
+					t.Errorf("%s rendered:\n%q\nwant:\n%q", h, got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestRenderEveryToolWord checks every harness can render every word of the
+// neutral tool vocabulary, so a new word can't be silently dropped.
+func TestRenderEveryToolWord(t *testing.T) {
+	for _, word := range plugin.ToolWords {
+		src := "---\nname: a\ndescription: A\ntools: [" + word + "]\n---\n"
+		pkg, err := plugin.Load("pkg", []files.File{
+			{Path: "pluck.yaml", Data: []byte("name: pkg\ndescription: P\n")},
+			{Path: "agents/a.md", Data: []byte(src)},
+		})
+		if err != nil {
+			t.Fatalf("%s: loading: %v", word, err)
+		}
+		for _, h := range harness.Names {
+			rendered, err := harness.Render(h, pkg)
+			if err != nil {
+				t.Errorf("%s cannot render tool %q: %v", h, word, err)
+				continue
+			}
+			if !strings.Contains(string(rendered[0].Data), "tools: [") {
+				t.Errorf("%s dropped tool %q:\n%s", h, word, rendered[0].Data)
+			}
+		}
+	}
+}

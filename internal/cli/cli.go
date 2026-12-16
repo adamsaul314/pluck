@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 
 	"github.com/spf13/cobra"
 
 	"github.com/adamsaul314/pluck/internal/lockfile"
+	"github.com/adamsaul314/pluck/internal/plan"
 )
 
 // Exit codes, as documented in the spec.
@@ -17,6 +19,7 @@ const (
 	exitOK         = 0
 	exitUnexpected = 1
 	exitUser       = 2
+	exitConflict   = 3
 )
 
 // userError is a mistake the user can fix (bad arguments, bad state); it
@@ -51,6 +54,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if errors.As(err, &ue) {
 		return exitUser
 	}
+	var ce *plan.ConflictError
+	if errors.As(err, &ce) {
+		if ce.OnlyEdits() {
+			return exitConflict
+		}
+		return exitUser
+	}
 	return exitUnexpected
 }
 
@@ -61,4 +71,19 @@ func readLock() (lockfile.Lock, error) {
 		return lockfile.Lock{}, userErrorf("no %s here: run `pluck init` first", lockfile.FileName)
 	}
 	return lock, err
+}
+
+// printPlan lists a plan's changes, one per line, in path order.
+func printPlan(out io.Writer, pl plan.Plan) {
+	paths := make([]string, len(pl.Writes))
+	for i, f := range pl.Writes {
+		paths[i] = f.Path
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		_, _ = fmt.Fprintf(out, "  write %s\n", p)
+	}
+	for _, p := range pl.Deletes {
+		_, _ = fmt.Fprintf(out, "  delete %s\n", p)
+	}
 }

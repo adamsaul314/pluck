@@ -1,0 +1,32 @@
+# If a write fails part-way, files already written are rolled back (including
+# folders pluck created) and pluck.lock is left unchanged.
+[root] skip 'permissions are not enforced for root'
+release market duo-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+cp pluck.lock ../original.lock
+mkdir .claude/skills/zzz-second
+chmod 0555 .claude/skills/zzz-second
+
+exits 1 pluck install duo
+stderr 'permission denied'
+! exists .claude/skills/aaa-first
+cmp pluck.lock ../original.lock
+chmod 0755 .claude/skills/zzz-second
+
+-- market/plugins/duo/pluck.yaml --
+name: duo
+description: Two skills
+-- market/plugins/duo/skills/aaa-first/SKILL.md --
+---
+name: aaa-first
+description: First
+---
+First.
+-- market/plugins/duo/skills/zzz-second/SKILL.md --
+---
+name: zzz-second
+description: Second
+---
+Second.
+-- repo/.keep --

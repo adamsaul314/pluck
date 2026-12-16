@@ -1,0 +1,39 @@
+# A package can't take over a skill another installed package provides.
+release market alpha-v1.0.0 beta-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install alpha
+cp pluck.lock ../before.lock
+
+exits 2 pluck install beta
+stderr '.claude/skills/review/SKILL.md'
+stderr 'already installed by alpha'
+cmp .claude/skills/review/SKILL.md ../market/plugins/alpha/skills/review/SKILL.md
+! exists .claude/skills/beta-only
+cmp pluck.lock ../before.lock
+
+-- market/plugins/alpha/pluck.yaml --
+name: alpha
+description: A
+-- market/plugins/alpha/skills/review/SKILL.md --
+---
+name: review
+description: Alpha's review
+---
+Alpha.
+-- market/plugins/beta/pluck.yaml --
+name: beta
+description: B
+-- market/plugins/beta/skills/beta-only/SKILL.md --
+---
+name: beta-only
+description: B only
+---
+B.
+-- market/plugins/beta/skills/review/SKILL.md --
+---
+name: review
+description: Beta's review
+---
+Beta.
+-- repo/.keep --

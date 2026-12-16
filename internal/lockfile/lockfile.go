@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -50,19 +52,41 @@ const (
 // Status checks the package's files, at paths relative to repoDir, against
 // their recorded hashes.
 func (p Package) Status(repoDir string) (Status, error) {
-	status := StatusOK
-	for path, digest := range p.Files {
+	edited, missing, err := p.check(repoDir)
+	switch {
+	case err != nil:
+		return "", err
+	case len(missing) > 0:
+		return StatusMissing, nil
+	case len(edited) > 0:
+		return StatusModified, nil
+	default:
+		return StatusOK, nil
+	}
+}
+
+// EditedFiles returns, sorted, the package's files under repoDir whose
+// contents no longer match their recorded hashes. Deleted files are not
+// included.
+func (p Package) EditedFiles(repoDir string) ([]string, error) {
+	edited, _, err := p.check(repoDir)
+	return edited, err
+}
+
+func (p Package) check(repoDir string) (edited, missing []string, err error) {
+	for _, path := range slices.Sorted(maps.Keys(p.Files)) {
 		data, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(path)))
 		if errors.Is(err, fs.ErrNotExist) {
-			return StatusMissing, nil
+			missing = append(missing, path)
+			continue
 		} else if err != nil {
-			return "", err
+			return nil, nil, err
 		}
-		if Digest(data) != digest {
-			status = StatusModified
+		if Digest(data) != p.Files[path] {
+			edited = append(edited, path)
 		}
 	}
-	return status, nil
+	return edited, missing, nil
 }
 
 // Digest returns the content hash pluck records for a file.
@@ -95,13 +119,31 @@ func (l Lock) Encode() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Write saves the lock to path.
+// Write saves the lock to path atomically: it writes a temporary file next
+// to it and renames it into place, so a crash leaves either the old lock or
+// the new one, never a partial file.
 func Write(path string, l Lock) error {
 	data, err := l.Encode()
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o644)
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+FileName+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // Read loads the lock at path.

@@ -1,0 +1,175 @@
+// Package plan works out what a command will change on disk and finds every
+// conflict before anything is written.
+package plan
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/adamsaul314/pluck/internal/files"
+	"github.com/adamsaul314/pluck/internal/lockfile"
+)
+
+// Plan is the set of changes a command will make. Paths are slash-separated
+// and relative to the repo root.
+type Plan struct {
+	Writes  []files.File
+	Deletes []string
+}
+
+// Conflict is one path a command can't safely change.
+type Conflict struct {
+	Path   string
+	Reason string
+	// Edited marks a conflict caused only by the user's own edits to a file
+	// pluck manages, as opposed to a file or name pluck doesn't own.
+	Edited bool
+}
+
+// ConflictError lists every conflict found while planning. Nothing has been
+// written when it is returned.
+type ConflictError struct {
+	Conflicts []Conflict
+}
+
+func (e *ConflictError) Error() string {
+	lines := make([]string, len(e.Conflicts))
+	for i, c := range e.Conflicts {
+		lines[i] = c.Path + ": " + c.Reason
+	}
+	return fmt.Sprintf("nothing was changed because of these conflicts:\n  %s", strings.Join(lines, "\n  "))
+}
+
+// OnlyEdits reports whether every conflict is the user's own edit to a file
+// pluck manages.
+func (e *ConflictError) OnlyEdits() bool {
+	for _, c := range e.Conflicts {
+		if !c.Edited {
+			return false
+		}
+	}
+	return true
+}
+
+// itemDepth is how many leading path elements name an installed item's
+// folder, e.g. .claude/skills/<name>.
+const itemDepth = 3
+
+// Install plans writing package name's rendered files into the repo at repoDir.
+func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File) (Plan, error) {
+	owner := map[string]string{}
+	for pkgName, pkg := range lock.Packages {
+		for path := range pkg.Files {
+			owner[path] = pkgName
+		}
+	}
+	edited := map[string]bool{}
+	if pkg, ok := lock.Packages[name]; ok {
+		paths, err := pkg.EditedFiles(repoDir)
+		if err != nil {
+			return Plan{}, err
+		}
+		for _, p := range paths {
+			edited[p] = true
+		}
+	}
+
+	var conflicts []Conflict
+	itemDirs := map[string]bool{}
+	for _, f := range rendered {
+		if parts := strings.Split(f.Path, "/"); len(parts) > itemDepth {
+			itemDirs[strings.Join(parts[:itemDepth], "/")] = true
+		}
+		installedBy, owned := owner[f.Path]
+		switch {
+		case owned && installedBy != name:
+			conflicts = append(conflicts, Conflict{Path: f.Path, Reason: "already installed by " + installedBy + "; remove it first"})
+		case owned && edited[f.Path]:
+			conflicts = append(conflicts, Conflict{Path: f.Path, Reason: "edited since pluck installed it; undo the edit or remove the package first", Edited: true})
+		case !owned:
+			found, err := exists(repoDir, f.Path)
+			if err != nil {
+				return Plan{}, err
+			}
+			if found {
+				conflicts = append(conflicts, Conflict{Path: f.Path, Reason: "exists and is not managed by pluck; rename or delete it first"})
+			}
+		}
+	}
+	for _, dir := range slices.Sorted(maps.Keys(itemDirs)) {
+		foreign, err := hasUnownedFiles(repoDir, dir, owner)
+		if err != nil {
+			return Plan{}, err
+		}
+		if foreign {
+			conflicts = append(conflicts, Conflict{Path: dir, Reason: "folder holds files not managed by pluck; rename or delete it first"})
+		}
+	}
+	if len(conflicts) > 0 {
+		return Plan{}, &ConflictError{Conflicts: conflicts}
+	}
+	return Plan{Writes: rendered}, nil
+}
+
+// Remove plans deleting every file the lockfile records for package name in
+// the repo at repoDir. Files the user has edited are conflicts unless force
+// is set.
+func Remove(lock lockfile.Lock, name, repoDir string, force bool) (Plan, error) {
+	pkg := lock.Packages[name]
+	if !force {
+		edited, err := pkg.EditedFiles(repoDir)
+		if err != nil {
+			return Plan{}, err
+		}
+		if len(edited) > 0 {
+			conflicts := make([]Conflict, len(edited))
+			for i, path := range edited {
+				conflicts[i] = Conflict{Path: path, Reason: "edited since pluck installed it; re-run with --force to discard your edits", Edited: true}
+			}
+			return Plan{}, &ConflictError{Conflicts: conflicts}
+		}
+	}
+	return Plan{Deletes: slices.Sorted(maps.Keys(pkg.Files))}, nil
+}
+
+func exists(repoDir, rel string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(repoDir, filepath.FromSlash(rel)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// hasUnownedFiles reports whether the folder dir holds any file the lockfile
+// doesn't record.
+func hasUnownedFiles(repoDir, dir string, owner map[string]string) (bool, error) {
+	root := filepath.Join(repoDir, filepath.FromSlash(dir))
+	if _, err := os.Lstat(root); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	found := false
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(repoDir, path)
+		if err != nil {
+			return err
+		}
+		if _, ok := owner[filepath.ToSlash(rel)]; !ok {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found, err
+}

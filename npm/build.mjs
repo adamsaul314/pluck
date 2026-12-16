@@ -43,6 +43,7 @@ const platforms = targets.map((t) => {
   const dir = join(out, `pluck-${t.npmOS}-${t.npmCPU}`);
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(resolve(repo, binary.path), join(dir, "bin", "pluck"));
+  copyFileSync(join(repo, "LICENSE"), join(dir, "LICENSE"));
   chmodSync(join(dir, "bin", "pluck"), 0o755);
   writeJSON(join(dir, "package.json"), {
     name: pkg,
@@ -50,7 +51,7 @@ const platforms = targets.map((t) => {
     description: `The pluck binary for ${t.npmOS} ${t.npmCPU}. Install ${scope}/pluck instead.`,
     os: [t.npmOS],
     cpu: [t.npmCPU],
-    files: ["bin/pluck"],
+    files: ["bin/pluck", "LICENSE"],
     preferUnplugged: true,
   });
   return { package: pkg, npmOS: t.npmOS, npmCPU: t.npmCPU };
@@ -62,12 +63,13 @@ copyFileSync(join(here, "pluck.js"), join(main, "bin", "pluck.js"));
 chmodSync(join(main, "bin", "pluck.js"), 0o755);
 writeJSON(join(main, "bin", "platforms.json"), { platforms });
 copyFileSync(join(repo, "README.md"), join(main, "README.md"));
+copyFileSync(join(repo, "LICENSE"), join(main, "LICENSE"));
 writeJSON(join(main, "package.json"), {
   name: `${scope}/pluck`,
   ...common,
   description: "Install versioned agents, skills, commands and MCP servers for Claude Code, OpenCode and Copilot CLI",
   bin: { pluck: "bin/pluck.js" },
-  files: ["bin/pluck.js", "bin/platforms.json", "README.md"],
+  files: ["bin/pluck.js", "bin/platforms.json", "README.md", "LICENSE"],
   optionalDependencies: Object.fromEntries(platforms.map((p) => [p.package, version])),
   engines: { node: ">=18" },
 });

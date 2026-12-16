@@ -1,0 +1,27 @@
+# install --dry-run prints the files it would write and changes nothing.
+release market code-review-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+cp pluck.lock ../original.lock
+exec pluck install --dry-run code-review
+cmp stdout ../want.txt
+! exists .claude
+cmp pluck.lock ../original.lock
+
+-- want.txt --
+would install code-review 1.0.0:
+  write .claude/skills/review/SKILL.md
+  write .claude/skills/review/scripts/check.sh
+-- market/plugins/code-review/pluck.yaml --
+name: code-review
+description: Review
+-- market/plugins/code-review/skills/review/SKILL.md --
+---
+name: review
+description: Review
+---
+Review.
+-- market/plugins/code-review/skills/review/scripts/check.sh --
+#!/bin/sh
+echo check
+-- repo/.keep --

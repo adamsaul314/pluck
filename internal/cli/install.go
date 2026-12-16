@@ -2,31 +2,36 @@ package cli
 
 import (
 	"errors"
-	"io/fs"
+	"fmt"
+	"io"
 	"os"
-	"path/filepath"
+	"slices"
 
 	"github.com/spf13/cobra"
 
-	"github.com/adamsaul314/pluck/internal/files"
+	"github.com/adamsaul314/pluck/internal/apply"
 	"github.com/adamsaul314/pluck/internal/harness"
 	"github.com/adamsaul314/pluck/internal/lockfile"
 	"github.com/adamsaul314/pluck/internal/marketplace"
+	"github.com/adamsaul314/pluck/internal/plan"
 	"github.com/adamsaul314/pluck/internal/plugin"
 )
 
 func newInstallCmd() *cobra.Command {
-	return &cobra.Command{
+	var dryRun bool
+	cmd := &cobra.Command{
 		Use:   "install <package>",
 		Short: "Install a package from the marketplace for every declared harness",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			return install(args[0])
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return install(cmd.OutOrStdout(), args[0], dryRun)
 		},
 	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what would change without changing anything")
+	return cmd
 }
 
-func install(name string) error {
+func install(out io.Writer, name string, dryRun bool) error {
 	lock, err := readLock()
 	if err != nil {
 		return err
@@ -54,25 +59,34 @@ func install(name string) error {
 		return userErrorf("%s@%s is not a valid package: %v", name, rel.Version, err)
 	}
 
+	pl, err := plan.Install(lock, name, repoDir, harness.Claude(pkg))
+	if err != nil {
+		return err
+	}
+	if dryRun {
+		_, _ = fmt.Fprintf(out, "would install %s %s:\n", name, rel.Version)
+		printPlan(out, pl)
+		return nil
+	}
 	hashes := map[string]string{}
-	for _, f := range harness.Claude(pkg) {
-		if err := writeFile(f); err != nil {
-			return err
-		}
+	for _, f := range pl.Writes {
 		hashes[f.Path] = lockfile.Digest(f.Data)
 	}
 	lock.Packages[name] = lockfile.Package{Version: rel.Version, SHA: rel.SHA, Files: hashes}
-	return lockfile.Write(lockfile.FileName, lock)
+	return apply.Apply(repoDir, pl, lock)
 }
 
-func writeFile(f files.File) error {
-	path := filepath.FromSlash(f.Path)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+// printPlan lists a plan's changes, one per line, in path order.
+func printPlan(out io.Writer, pl plan.Plan) {
+	paths := make([]string, len(pl.Writes))
+	for i, f := range pl.Writes {
+		paths[i] = f.Path
 	}
-	mode := fs.FileMode(0o644)
-	if f.Executable {
-		mode = 0o755
+	slices.Sort(paths)
+	for _, p := range paths {
+		_, _ = fmt.Fprintf(out, "  write %s\n", p)
 	}
-	return os.WriteFile(path, f.Data, mode)
+	for _, p := range pl.Deletes {
+		_, _ = fmt.Fprintf(out, "  delete %s\n", p)
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/adamsaul314/pluck/internal/lockfile"
+	"github.com/adamsaul314/pluck/internal/plan"
 )
 
 // Exit codes, as documented in the spec.
@@ -17,6 +18,7 @@ const (
 	exitOK         = 0
 	exitUnexpected = 1
 	exitUser       = 2
+	exitConflict   = 3
 )
 
 // userError is a mistake the user can fix (bad arguments, bad state); it
@@ -50,6 +52,15 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	var ue *userError
 	if errors.As(err, &ue) {
 		return exitUser
+	}
+	var ce *plan.ConflictError
+	if errors.As(err, &ce) {
+		for _, c := range ce.Conflicts {
+			if !c.Edited {
+				return exitUser
+			}
+		}
+		return exitConflict
 	}
 	return exitUnexpected
 }

@@ -1,31 +1,32 @@
 package cli
 
 import (
-	"errors"
-	"io/fs"
-	"maps"
+	"fmt"
+	"io"
 	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/adamsaul314/pluck/internal/lockfile"
+	"github.com/adamsaul314/pluck/internal/apply"
+	"github.com/adamsaul314/pluck/internal/plan"
 )
 
 func newRemoveCmd() *cobra.Command {
-	return &cobra.Command{
+	var dryRun, force bool
+	cmd := &cobra.Command{
 		Use:   "remove <package>",
 		Short: "Remove an installed package's files and its lockfile entry",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			return remove(args[0])
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return remove(cmd.OutOrStdout(), args[0], dryRun, force)
 		},
 	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what would change without changing anything")
+	cmd.Flags().BoolVar(&force, "force", false, "delete files even if you have edited them")
+	return cmd
 }
 
-func remove(name string) error {
+func remove(out io.Writer, name string, dryRun, force bool) error {
 	lock, err := readLock()
 	if err != nil {
 		return err
@@ -34,33 +35,19 @@ func remove(name string) error {
 	if !ok {
 		return userErrorf("%s is not installed; `pluck list` shows what is", name)
 	}
-	paths := slices.Sorted(maps.Keys(pkg.Files))
-	for _, path := range paths {
-		if err := os.Remove(filepath.FromSlash(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
+	repoDir, err := os.Getwd()
+	if err != nil {
+		return err
 	}
-	for _, path := range paths {
-		pruneEmptyDirs(path)
+	pl, err := plan.Remove(lock, name, repoDir, force)
+	if err != nil {
+		return err
+	}
+	if dryRun {
+		_, _ = fmt.Fprintf(out, "would remove %s %s:\n", name, pkg.Version)
+		printPlan(out, pl)
+		return nil
 	}
 	delete(lock.Packages, name)
-	return lockfile.Write(lockfile.FileName, lock)
-}
-
-// harnessDirDepth is how many leading path elements belong to the harness's
-// own folders (.claude/skills, .opencode/agents, ...). pluck never removes
-// those, only folders below them that held an item.
-const harnessDirDepth = 2
-
-// pruneEmptyDirs removes the now-empty folders between a deleted file and its
-// harness folder: for .claude/skills/review/scripts/check.sh that is
-// scripts/ and then review/, but never .claude/skills/ or .claude/.
-func pruneEmptyDirs(file string) {
-	parts := strings.Split(file, "/")
-	for n := len(parts) - 1; n > harnessDirDepth; n-- {
-		dir := filepath.FromSlash(strings.Join(parts[:n], "/"))
-		if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return // not empty: everything above it is in use too
-		}
-	}
+	return apply.Apply(repoDir, pl, lock)
 }

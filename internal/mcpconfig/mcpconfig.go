@@ -16,8 +16,13 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// ClaudeFile is the project MCP config Claude Code and Copilot CLI read.
-const ClaudeFile = ".mcp.json"
+// The shared config files pluck adds MCP servers to.
+const (
+	// ClaudeFile is the project MCP config Claude Code and Copilot CLI read.
+	ClaudeFile = ".mcp.json"
+	// OpenCodeFile is OpenCode's project config.
+	OpenCodeFile = "opencode.json"
+)
 
 // Entry is one named server definition to place in a config file.
 type Entry struct {
@@ -50,8 +55,32 @@ func Canonical(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
-// ErrInvalid means a config file can't be read as JSON with an mcpServers
-// object; the user has to fix it.
+// containers says where each config file keeps its servers: the path of
+// object keys from the top level.
+var containers = map[string][]string{
+	ClaudeFile:   {"mcpServers"},
+	OpenCodeFile: {"mcp", "servers"},
+}
+
+// containerOf returns the path to file's servers object.
+func containerOf(file string) []string {
+	if path, ok := containers[file]; ok {
+		return path
+	}
+	return []string{"mcpServers"}
+}
+
+// pointer is the JSON Pointer (RFC 6901) for a key path.
+func pointer(keys []string) string {
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString("/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(k))
+	}
+	return b.String()
+}
+
+// ErrInvalid means a config file can't be read as JSON with a servers
+// object where pluck expects one; the user has to fix it.
 var ErrInvalid = errors.New("invalid config file")
 
 // ReadFile reads the servers in a config file under repoDir; a missing file
@@ -71,8 +100,49 @@ func invalid(file, problem string) error {
 	return fmt.Errorf("%s: %s; fix the file and re-run: %w", file, problem, ErrInvalid)
 }
 
-// emptyConfig is the file pluck creates when a repo has none.
-const emptyConfig = "{\n  \"mcpServers\": {}\n}\n"
+// emptyConfig is the file pluck creates when a repo has none: just the
+// (empty) servers object at the file's container path.
+func emptyConfig(file string) []byte {
+	keys := containerOf(file)
+	var b strings.Builder
+	b.WriteString("{\n")
+	for i, k := range keys {
+		fmt.Fprintf(&b, "%s%q: {", strings.Repeat("  ", i+1), k)
+		if i < len(keys)-1 {
+			b.WriteString("\n")
+		}
+	}
+	for i := len(keys) - 1; i >= 0; i-- {
+		if i < len(keys)-1 {
+			b.WriteString(strings.Repeat("  ", i+1))
+		}
+		b.WriteString("}\n")
+	}
+	b.WriteString("}\n")
+	return []byte(b.String())
+}
+
+// serversObject walks a standardized document to its servers object. It
+// returns nil (no servers) if any level is missing.
+func serversObject(file string, std []byte) (map[string]json.RawMessage, error) {
+	var level map[string]json.RawMessage
+	if err := json.Unmarshal(std, &level); err != nil || level == nil {
+		return nil, invalid(file, "the top level must be a JSON object")
+	}
+	keys := containerOf(file)
+	for i, k := range keys {
+		raw, ok := level[k]
+		if !ok || string(raw) == "null" {
+			return nil, nil
+		}
+		var next map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &next); err != nil || next == nil {
+			return nil, invalid(file, strings.Join(keys[:i+1], ".")+" must be a JSON object")
+		}
+		level = next
+	}
+	return level, nil
+}
 
 // Read parses a config file's contents (JSON with comments allowed) and
 // returns each server's definition as canonical JSON. A nil data means the
@@ -86,17 +156,11 @@ func Read(file string, data []byte) (map[string][]byte, error) {
 	if err != nil {
 		return nil, invalid(file, "not valid JSON ("+err.Error()+")")
 	}
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(std, &doc); err != nil {
-		return nil, invalid(file, "the top level must be a JSON object")
+	raws, err := serversObject(file, std)
+	if err != nil {
+		return nil, err
 	}
-	var mcpServers map[string]json.RawMessage
-	if raw, ok := doc["mcpServers"]; ok {
-		if err := json.Unmarshal(raw, &mcpServers); err != nil || mcpServers == nil && string(raw) != "null" {
-			return nil, invalid(file, "mcpServers must be a JSON object")
-		}
-	}
-	for name, raw := range mcpServers {
+	for name, raw := range raws {
 		var v any
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return nil, fmt.Errorf("%s: server %s: %w", file, name, err)
@@ -119,10 +183,10 @@ type Change struct {
 // Edit applies changes to a config file's contents, keeping every other byte
 // (comments, formatting, other servers and keys) as it was. A nil data means
 // the file doesn't exist yet: Edit starts from an empty config. It reports
-// whether the result holds nothing but an empty mcpServers object.
+// whether the result holds nothing but an empty servers object.
 func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, err error) {
 	if data == nil {
-		data = []byte(emptyConfig)
+		data = emptyConfig(file)
 	}
 	if _, err := Read(file, data); err != nil {
 		return nil, false, err
@@ -136,9 +200,11 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 	if err != nil {
 		return nil, false, invalid(file, "not valid JSON ("+err.Error()+")")
 	}
+	keys := containerOf(file)
+	prefix := pointer(keys)
 	existing := map[string]bool{}
 	trailingComma := false
-	if servers := v.Find("/mcpServers"); servers != nil {
+	if servers := v.Find(prefix); servers != nil {
 		if obj, ok := servers.Value.(*hujson.Object); ok {
 			if n := len(obj.Members); n > 0 {
 				trailingComma = obj.Members[n-1].Value.AfterExtra != nil
@@ -150,13 +216,19 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 			}
 		}
 	}
-	addedKey := v.Find("/mcpServers") == nil
+	// Add any missing levels of the container path, outermost first.
+	firstAdded := len(keys)
 	var ops []map[string]any
-	if addedKey {
-		ops = append(ops, map[string]any{"op": "add", "path": "/mcpServers", "value": map[string]any{}})
+	for i := range keys {
+		if v.Find(pointer(keys[:i+1])) == nil {
+			if firstAdded == len(keys) {
+				firstAdded = i
+			}
+			ops = append(ops, map[string]any{"op": "add", "path": pointer(keys[:i+1]), "value": map[string]any{}})
+		}
 	}
 	for _, c := range changes {
-		ptr := "/mcpServers/" + escapePointer(c.Name)
+		ptr := prefix + pointer([]string{c.Name})
 		exists := v.Find(ptr) != nil
 		switch {
 		case c.Value == nil && exists:
@@ -177,63 +249,77 @@ func Edit(file string, data []byte, changes []Change) (out []byte, empty bool, e
 		if err := v.Patch(patch); err != nil {
 			return nil, false, fmt.Errorf("editing %s: %w", file, err)
 		}
-		if err := tidy(&v, changes, existing, addedKey); err != nil {
+		if err := tidy(&v, keys, changes, existing, firstAdded); err != nil {
 			return nil, false, fmt.Errorf("editing %s: %w", file, err)
 		}
-		keepTrailingComma(&v, trailingComma)
+		keepTrailingComma(&v, prefix, trailingComma)
 	}
 	out = v.Pack()
 	if crlf {
 		out = bytes.ReplaceAll(out, []byte("\n"), []byte("\r\n"))
 	}
-	std, err := hujson.Standardize(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")))
-	if err != nil {
-		return nil, false, err
-	}
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(std, &doc); err != nil {
-		return nil, false, fmt.Errorf("%s: %w", file, err)
-	}
-	var servers map[string]json.RawMessage
-	_ = json.Unmarshal(doc["mcpServers"], &servers)
-	return out, len(doc) == 1 && len(servers) == 0, nil
+	empty, err = onlyEmptyContainer(file, bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")))
+	return out, empty, err
 }
 
-// tidy lays out the servers Edit set so they read like hand-written JSON:
-// each value indented to match its neighbours, each new member on its own
-// line, and the closing brace of a previously empty mcpServers object back
-// on its own line. Nothing else in the file is touched.
-func tidy(v *hujson.Value, changes []Change, existing map[string]bool, addedKey bool) error {
-	root, ok := v.Value.(*hujson.Object)
+// onlyEmptyContainer reports whether a config holds nothing but the
+// container path ending in an empty servers object.
+func onlyEmptyContainer(file string, data []byte) (bool, error) {
+	std, err := hujson.Standardize(append([]byte(nil), data...))
+	if err != nil {
+		return false, err
+	}
+	var level map[string]json.RawMessage
+	if err := json.Unmarshal(std, &level); err != nil {
+		return false, invalid(file, "the top level must be a JSON object")
+	}
+	for _, k := range containerOf(file) {
+		raw, ok := level[k]
+		if len(level) != 1 || !ok {
+			return false, nil
+		}
+		level = nil
+		if err := json.Unmarshal(raw, &level); err != nil {
+			return false, nil
+		}
+	}
+	return len(level) == 0, nil
+}
+
+// tidy lays out what Edit changed so it reads like hand-written JSON:
+// container levels pluck added on their own lines, each server value it set
+// indented to match its neighbours, each new server on its own line, and the
+// closing brace of a previously empty servers object back on its own line.
+// Nothing else in the file is touched.
+func tidy(v *hujson.Value, keys []string, changes []Change, existing map[string]bool, firstAdded int) error {
+	obj, ok := v.Value.(*hujson.Object)
 	if !ok {
 		return fmt.Errorf("the top level must be a JSON object")
 	}
-	var parent *hujson.ObjectMember
-	for i := range root.Members {
-		if name, ok := root.Members[i].Name.Value.(hujson.Literal); ok && name.String() == "mcpServers" {
-			parent = &root.Members[i]
+	indent := ""
+	for i, key := range keys {
+		m := findMember(obj, key)
+		if m == nil {
+			return nil
 		}
-	}
-	if parent == nil {
-		return nil
-	}
-	servers, ok := parent.Value.Value.(*hujson.Object)
-	if !ok {
-		return fmt.Errorf("mcpServers must be a JSON object")
-	}
-	parentIndent, ok := lineIndent(parent.Name.BeforeExtra)
-	if !ok {
-		parentIndent = "  "
-	}
-	if addedKey {
-		// pluck added mcpServers to a file without it (e.g. "{}"): put it on
-		// its own line and the closing brace back on one too.
-		parent.Name.BeforeExtra = onNewLine(parent.Name.BeforeExtra, parentIndent)
-		parent.Value.BeforeExtra = hujson.Extra(" ")
-		if !bytes.Contains(root.AfterExtra, []byte("\n")) {
-			root.AfterExtra = hujson.Extra("\n")
+		memberIndent, ok := lineIndent(m.Name.BeforeExtra)
+		if !ok {
+			memberIndent = indent + "  "
 		}
+		if i >= firstAdded {
+			m.Name.BeforeExtra = onNewLine(m.Name.BeforeExtra, memberIndent)
+			m.Value.BeforeExtra = hujson.Extra(" ")
+			if !bytes.Contains(obj.AfterExtra, []byte("\n")) {
+				obj.AfterExtra = hujson.Extra("\n" + indent)
+			}
+		}
+		next, ok := m.Value.Value.(*hujson.Object)
+		if !ok {
+			return fmt.Errorf("%s must be a JSON object", strings.Join(keys[:i+1], "."))
+		}
+		obj, indent = next, memberIndent
 	}
+	servers, parentIndent := obj, indent
 	memberIndent := parentIndent + "  "
 	for _, m := range servers.Members {
 		if name, ok := m.Name.Value.(hujson.Literal); ok && existing[name.String()] {
@@ -292,10 +378,20 @@ func tidy(v *hujson.Value, changes []Change, existing map[string]bool, addedKey 
 	return nil
 }
 
+// findMember returns obj's member named key, or nil.
+func findMember(obj *hujson.Object, key string) *hujson.ObjectMember {
+	for i := range obj.Members {
+		if name, ok := obj.Members[i].Name.Value.(hujson.Literal); ok && name.String() == key {
+			return &obj.Members[i]
+		}
+	}
+	return nil
+}
+
 // keepTrailingComma puts back a trailing comma after the last server if the
 // user's file had one (hujson drops it when the member after it goes away).
-func keepTrailingComma(v *hujson.Value, had bool) {
-	servers := v.Find("/mcpServers")
+func keepTrailingComma(v *hujson.Value, prefix string, had bool) {
+	servers := v.Find(prefix)
 	if !had || servers == nil {
 		return
 	}
@@ -329,9 +425,4 @@ func onNewLine(extra hujson.Extra, indent string) hujson.Extra {
 		s += "\n"
 	}
 	return hujson.Extra(s + indent)
-}
-
-// escapePointer escapes a key for use in a JSON Pointer (RFC 6901).
-func escapePointer(key string) string {
-	return strings.NewReplacer("~", "~0", "/", "~1").Replace(key)
 }

@@ -1,0 +1,59 @@
+# For OpenCode, MCP servers go in opencode.json under mcp.servers, keeping the
+# user's other config and comments byte-for-byte; remove restores the file.
+release market gh-v1.0.0
+
+cd existing
+exec pluck init --harness opencode --marketplace ../market
+cp opencode.json ../existing-before.json
+exec pluck install gh
+grep -count=1 '^  // my opencode config$' opencode.json
+grep -count=1 '^  "theme": "dark",$' opencode.json
+grep -count=1 '^      "mine": \{ "type": "local", "command": \["my-server"\] \},$' opencode.json
+grep '^      "github": \{$' opencode.json
+grep '"type": "remote"' opencode.json
+grep 'Bearer \{env:GITHUB_TOKEN\}' opencode.json
+! exists .mcp.json
+exec pluck remove gh
+cmp opencode.json ../existing-before.json
+
+# All three harnesses: one install writes both config files; pluck created
+# both, so remove deletes both.
+cd ../all
+exec pluck init --harness claude,copilot,opencode --marketplace ../market
+exec pluck install gh
+grep '"github"' .mcp.json
+grep 'Bearer \$\{GITHUB_TOKEN\}' .mcp.json
+grep '^  "mcp": \{$' opencode.json
+grep '^    "servers": \{$' opencode.json
+grep '^      "github": \{$' opencode.json
+grep '^            \.mcp\.json:$' pluck.lock
+grep '^            opencode\.json:$' pluck.lock
+exec pluck remove gh
+! exists .mcp.json
+! exists opencode.json
+
+-- existing/opencode.json --
+{
+  // my opencode config
+  "$schema": "https://opencode.ai/config.json",
+  "theme": "dark",
+  "mcp": {
+    "servers": {
+      "mine": { "type": "local", "command": ["my-server"] },
+    },
+  },
+}
+-- all/.keep --
+-- market/plugins/gh/pluck.yaml --
+name: gh
+description: GitHub MCP
+-- market/plugins/gh/mcp.json --
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+harness: claude
+-- in/pluck.yaml --
+name: pkg
+description: Test package
+-- in/commands/greet.md --
+---
+description: Greets someone by name
+---
+Say hello to $ARGUMENTS, warmly.
+-- want/.claude/skills/greet/SKILL.md --
+---
+name: greet
+description: Greets someone by name
+disable-model-invocation: true
+---
+Say hello to $ARGUMENTS, warmly.

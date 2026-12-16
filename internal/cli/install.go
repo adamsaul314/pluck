@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -61,8 +59,7 @@ func install(name string) error {
 		if err := writeFile(f); err != nil {
 			return err
 		}
-		sum := sha256.Sum256(f.Data)
-		hashes[f.Path] = "sha256:" + hex.EncodeToString(sum[:])
+		hashes[f.Path] = lockfile.Digest(f.Data)
 	}
 	lock.Packages[name] = lockfile.Package{Version: rel.Version, SHA: rel.SHA, Files: hashes}
 	return lockfile.Write(lockfile.FileName, lock)

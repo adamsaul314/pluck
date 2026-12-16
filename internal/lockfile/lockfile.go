@@ -4,6 +4,8 @@ package lockfile
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 
@@ -29,6 +31,12 @@ type Package struct {
 	Version string            `yaml:"version"`
 	SHA     string            `yaml:"sha"`
 	Files   map[string]string `yaml:"files"`
+}
+
+// Digest returns the content hash pluck records for a file.
+func Digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // New returns an empty lock for a freshly initialised repo.

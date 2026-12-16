@@ -1,0 +1,48 @@
+# list reports drift: an edited file makes a package "modified", a deleted
+# file makes it "missing".
+release market edited-v1.0.0 deleted-v1.0.0 clean-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install edited
+exec pluck install deleted
+exec pluck install clean
+cp ../tweak.md .claude/skills/edited-skill/SKILL.md
+rm .claude/skills/deleted-skill/SKILL.md
+exec pluck list
+cmp stdout ../want.txt
+
+-- tweak.md --
+I changed this by hand.
+-- want.txt --
+PACKAGE  VERSION  STATUS
+clean    1.0.0    ok
+deleted  1.0.0    missing
+edited   1.0.0    modified
+-- market/plugins/edited/pluck.yaml --
+name: edited
+description: E
+-- market/plugins/edited/skills/edited-skill/SKILL.md --
+---
+name: edited-skill
+description: E
+---
+E.
+-- market/plugins/deleted/pluck.yaml --
+name: deleted
+description: D
+-- market/plugins/deleted/skills/deleted-skill/SKILL.md --
+---
+name: deleted-skill
+description: D
+---
+D.
+-- market/plugins/clean/pluck.yaml --
+name: clean
+description: C
+-- market/plugins/clean/skills/clean-skill/SKILL.md --
+---
+name: clean-skill
+description: C
+---
+C.
+-- repo/.keep --

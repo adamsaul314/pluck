@@ -73,7 +73,7 @@ func update(out io.Writer, args []string, dryRun, force bool) error {
 		if err := verifyLocked(mp, name, installed); err != nil {
 			return err
 		}
-		rel, rendered, err := fetchRelease(mp, req)
+		rel, rendered, err := fetchRelease(mp, req, lock.Harnesses)
 		if err != nil {
 			return err
 		}

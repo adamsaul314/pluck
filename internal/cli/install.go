@@ -55,7 +55,7 @@ func install(out io.Writer, arg string, dryRun bool) error {
 		}
 		return userErrorf("%s is already installed at %s; use `pluck update %s` to change version", name, installed.Version, name)
 	}
-	rel, rendered, err := fetchRelease(mp, req)
+	rel, rendered, err := fetchRelease(mp, req, lock.Harnesses)
 	if err != nil {
 		return err
 	}
@@ -73,8 +73,8 @@ func install(out io.Writer, arg string, dryRun bool) error {
 }
 
 // fetchRelease resolves a request in the marketplace, loads the package and
-// renders it for the repo's harnesses.
-func fetchRelease(mp *marketplace.Marketplace, req marketplace.Request) (marketplace.Release, []files.File, error) {
+// renders it for the given harnesses.
+func fetchRelease(mp *marketplace.Marketplace, req marketplace.Request, harnesses []string) (marketplace.Release, []files.File, error) {
 	rel, err := mp.Resolve(req)
 	if marketplace.IsUserError(err) {
 		return marketplace.Release{}, nil, userErrorf("%v", err)
@@ -89,7 +89,15 @@ func fetchRelease(mp *marketplace.Marketplace, req marketplace.Request) (marketp
 	if err != nil {
 		return marketplace.Release{}, nil, userErrorf("%s@%s is not a valid package: %v", rel.Package, rel.Version, err)
 	}
-	return rel, harness.Claude(pkg), nil
+	declared, err := harness.Parse(harnesses)
+	if err != nil {
+		return marketplace.Release{}, nil, userErrorf("%s: %v", lockfile.FileName, err)
+	}
+	rendered, err := harness.RenderAll(declared, pkg)
+	if err != nil {
+		return marketplace.Release{}, nil, err
+	}
+	return rel, rendered, nil
 }
 
 // verifyLocked fails if the release pluck.lock records for a package has had

@@ -28,25 +28,19 @@ type agentFrontmatter struct {
 }
 
 func loadAgent(f files.File) (Agent, error) {
-	stem, ok := strings.CutSuffix(strings.TrimPrefix(f.Path, "agents/"), ".md")
-	if !ok || strings.Contains(stem, "/") {
-		return Agent{}, fmt.Errorf("%s: agents must be .md files directly inside agents/", f.Path)
-	}
-	front, body, err := splitFrontmatter(f.Data)
-	if err != nil {
-		return Agent{}, fmt.Errorf("%s: %w", f.Path, err)
-	}
 	var fm agentFrontmatter
-	if err := decodeStrict(front, &fm, "agents", "name, description, tools"); err != nil {
-		return Agent{}, fmt.Errorf("%s: %w", f.Path, err)
+	stem, body, err := parseEntry(f, "agents", &fm, "name, description, tools")
+	if err != nil {
+		return Agent{}, err
 	}
 	switch {
 	case !ValidName(fm.Name):
 		return Agent{}, fmt.Errorf("%s: invalid name %q: use lowercase letters, digits and single hyphens", f.Path, fm.Name)
 	case fm.Name != stem:
 		return Agent{}, fmt.Errorf("%s: name %q must match the file name %q", f.Path, fm.Name, stem)
-	case strings.TrimSpace(fm.Description) == "":
-		return Agent{}, fmt.Errorf("%s: description is required", f.Path)
+	}
+	if err := requireDescription(f.Path, fm.Description); err != nil {
+		return Agent{}, err
 	}
 	tools, err := agentTools(fm.Tools)
 	if err != nil {

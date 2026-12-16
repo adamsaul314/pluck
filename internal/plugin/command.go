@@ -1,9 +1,9 @@
 package plugin
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
-	"strings"
 
 	"github.com/adamsaul314/pluck/internal/files"
 )
@@ -23,23 +23,16 @@ type commandFrontmatter struct {
 }
 
 func loadCommand(f files.File) (Command, error) {
-	name, ok := strings.CutSuffix(strings.TrimPrefix(f.Path, "commands/"), ".md")
-	if !ok || strings.Contains(name, "/") {
-		return Command{}, fmt.Errorf("%s: commands must be .md files directly inside commands/", f.Path)
-	}
-	front, body, err := splitFrontmatter(f.Data)
-	if err != nil {
-		return Command{}, fmt.Errorf("%s: %w", f.Path, err)
-	}
 	var fm commandFrontmatter
-	if err := decodeStrict(front, &fm, "commands", "description"); err != nil {
-		return Command{}, fmt.Errorf("%s: %w", f.Path, err)
+	name, body, err := parseEntry(f, "commands", &fm, "description")
+	if err != nil {
+		return Command{}, err
 	}
-	switch {
-	case !ValidName(name):
+	if !ValidName(name) {
 		return Command{}, fmt.Errorf("%s: invalid name %q: rename the file using lowercase letters, digits and single hyphens", f.Path, name)
-	case strings.TrimSpace(fm.Description) == "":
-		return Command{}, fmt.Errorf("%s: description is required", f.Path)
+	}
+	if err := requireDescription(f.Path, fm.Description); err != nil {
+		return Command{}, err
 	}
 	if err := checkPortablePrompt(body); err != nil {
 		return Command{}, fmt.Errorf("%s: %w", f.Path, err)
@@ -50,8 +43,11 @@ func loadCommand(f files.File) (Command, error) {
 // Prompt features that don't work the same in every harness.
 var (
 	positionalArg = regexp.MustCompile(`\$ARGUMENTS\[\d+\]|\$\d+`)
-	shellCommand  = regexp.MustCompile("!`[^`]*`")
-	fileReference = regexp.MustCompile(`(?m)(?:^|\s)(@[\w.][\w./-]*)`)
+	// !`cmd` at the start of a line or after whitespace, or a ```! block.
+	shellCommand = regexp.MustCompile("(?m)(?:^|\\s)!`[^`]*`|^```!")
+	// @path at the start of a line or after whitespace; it must look like a
+	// path (contain . or /), so @mentions like @alice are fine.
+	fileReference = regexp.MustCompile(`(?m)(?:^|\s)(@[\w-]*[./][\w./-]*)`)
 )
 
 // checkPortablePrompt rejects command prompt features outside the subset
@@ -61,6 +57,7 @@ func checkPortablePrompt(body []byte) error {
 		return fmt.Errorf("%q isn't portable: positional arguments mean different things in Claude Code and OpenCode; use $ARGUMENTS for everything the user types", m)
 	}
 	if m := shellCommand.Find(body); m != nil {
+		m = bytes.TrimSpace(m)
 		return fmt.Errorf("%q runs shell commands when the command expands, which not every harness supports; ask the agent to run it instead", m)
 	}
 	if m := fileReference.FindSubmatch(body); m != nil {

@@ -1,6 +1,6 @@
 # Commands outside the portable subset are rejected at install (exit 2),
 # naming the file and what to use instead; nothing is written.
-release market extra-v1.0.0 bad-name-v1.0.0 no-desc-v1.0.0 positional-v1.0.0 indexed-v1.0.0 shell-v1.0.0 file-ref-v1.0.0
+release market extra-v1.0.0 bad-name-v1.0.0 no-desc-v1.0.0 positional-v1.0.0 indexed-v1.0.0 shell-v1.0.0 shell-block-v1.0.0 file-ref-v1.0.0 lookalikes-v1.0.0
 cd repo
 exec pluck init --harness claude --marketplace ../market
 
@@ -26,11 +26,19 @@ stderr '"\$ARGUMENTS\[0\]"'
 exits 2 pluck install shell
 stderr 'shell commands'
 
+exits 2 pluck install shell-block
+stderr 'shell commands'
+
 exits 2 pluck install file-ref
 stderr '"@notes.md"'
 stderr 'file references'
 
 ! exists .claude
+
+# Lookalikes that no harness treats specially are fine: an @mention that
+# isn't a path, an email address, and ! right before inline code.
+exec pluck install lookalikes
+exists .claude/skills/ping/SKILL.md
 
 -- market/plugins/extra/pluck.yaml --
 name: extra
@@ -88,4 +96,23 @@ description: x
 description: C
 ---
 Summarise @notes.md for me.
+-- market/plugins/shell-block/pluck.yaml --
+name: shell-block
+description: x
+-- market/plugins/shell-block/commands/c.md --
+---
+description: C
+---
+Status:
+```!
+git status
+```
+-- market/plugins/lookalikes/pluck.yaml --
+name: lookalikes
+description: x
+-- market/plugins/lookalikes/commands/ping.md --
+---
+description: Ping someone
+---
+Ask @alice or mail me@example.com about $ARGUMENTS. Done!`ok`
 -- repo/.keep --

@@ -112,11 +112,7 @@ func renderClaude(pkg *plugin.Package) ([]files.File, error) {
 		out = append(out, files.File{Path: path.Join(".claude/agents", a.Name+".md"), Data: data})
 	}
 	for _, c := range pkg.Commands {
-		data, err := withFrontmatter(claudeCommandFrontmatter{
-			Name:                   c.Name,
-			Description:            c.Description,
-			DisableModelInvocation: true,
-		}, c.Prompt)
+		data, err := claudeCommand(c)
 		if err != nil {
 			return nil, err
 		}
@@ -125,8 +121,16 @@ func renderClaude(pkg *plugin.Package) ([]files.File, error) {
 	return out, nil
 }
 
-// claudeCommandFrontmatter renders a command as a skill only the user can
-// invoke (as /<name>); Copilot CLI reads it the same way (ticket #2).
+// claudeCommand renders a command as a skill only the user can invoke (as
+// /<name>); Copilot CLI reads it the same way (ticket #2).
+func claudeCommand(c plugin.Command) ([]byte, error) {
+	return withFrontmatter(claudeCommandFrontmatter{
+		Name:                   c.Name,
+		Description:            c.Description,
+		DisableModelInvocation: true,
+	}, c.Prompt)
+}
+
 type claudeCommandFrontmatter struct {
 	Name                   string `yaml:"name"`
 	Description            string `yaml:"description"`
@@ -142,14 +146,14 @@ var claudeTools = map[string][]string{
 	"web":    {"WebFetch", "WebSearch"},
 }
 
-type claudeFrontmatter struct {
+type claudeAgentFrontmatter struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description"`
 	Tools       []string `yaml:"tools,omitempty,flow"`
 }
 
 func claudeAgent(a plugin.Agent) ([]byte, error) {
-	fm := claudeFrontmatter{Name: a.Name, Description: a.Description}
+	fm := claudeAgentFrontmatter{Name: a.Name, Description: a.Description}
 	for _, word := range a.Tools {
 		mapped, ok := claudeTools[word]
 		if !ok {

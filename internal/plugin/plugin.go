@@ -82,7 +82,7 @@ func Load(name string, pkgFiles []files.File) (*Package, error) {
 	}
 	for _, c := range pkg.Commands {
 		if _, clash := skills[c.Name]; clash {
-			return nil, fmt.Errorf("command %q and skill %q share a name; both would install as .claude/skills/%s/, so rename one", c.Name, c.Name, c.Name)
+			return nil, fmt.Errorf("command %q and skill %q share a name; harnesses that run commands as skills would install both in the same place, so rename one", c.Name, c.Name)
 		}
 	}
 	for _, s := range skills {

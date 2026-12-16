@@ -5,12 +5,15 @@ package apply
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/adamsaul314/pluck/internal/files"
 	"github.com/adamsaul314/pluck/internal/lockfile"
+	"github.com/adamsaul314/pluck/internal/mcpconfig"
 	"github.com/adamsaul314/pluck/internal/plan"
 )
 
@@ -35,7 +38,53 @@ func (j *journal) apply(repoDir string, p plan.Plan, lock lockfile.Lock) error {
 			return err
 		}
 	}
+	created, err := j.editConfigs(repoDir, p.Entries, lock.CreatedConfigs)
+	if err != nil {
+		return err
+	}
+	lock.CreatedConfigs = created
 	return lockfile.Write(filepath.Join(repoDir, lockfile.FileName), lock)
+}
+
+// editConfigs applies entry changes to each shared config file, keeping the
+// user's own content. A missing file is created (and added to created); a
+// file pluck created that ends up empty is deleted (and dropped from
+// created). It returns the updated list of files pluck created.
+func (j *journal) editConfigs(repoDir string, changes []plan.EntryChange, created []string) ([]string, error) {
+	byFile := map[string][]mcpconfig.Change{}
+	for _, c := range changes {
+		byFile[c.File] = append(byFile[c.File], mcpconfig.Change{Name: c.Name, Value: c.Value})
+	}
+	created = slices.Clone(created)
+	for _, file := range slices.Sorted(maps.Keys(byFile)) {
+		path := filepath.Join(repoDir, filepath.FromSlash(file))
+		data, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			data = nil
+			if !slices.ContainsFunc(byFile[file], func(c mcpconfig.Change) bool { return c.Value != nil }) {
+				continue // nothing to add to a file that isn't there
+			}
+			created = append(created, file)
+		} else if err != nil {
+			return nil, err
+		}
+		out, empty, err := mcpconfig.Edit(file, data, byFile[file])
+		if err != nil {
+			return nil, err
+		}
+		if empty && slices.Contains(created, file) {
+			if err := j.delete(repoDir, file); err != nil {
+				return nil, err
+			}
+			created = slices.DeleteFunc(created, func(f string) bool { return f == file })
+			continue
+		}
+		if err := j.write(path, files.File{Path: file, Data: out}); err != nil {
+			return nil, err
+		}
+	}
+	slices.Sort(created)
+	return slices.Compact(created), nil
 }
 
 // journal remembers how to undo each change made so far.

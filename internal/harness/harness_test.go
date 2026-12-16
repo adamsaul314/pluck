@@ -18,7 +18,9 @@ import (
 //
 // A fixture's comment names the harness ("harness: claude"). Files under in/
 // are the package as it sits in plugins/pkg/ in the marketplace; files under
-// want/ are exactly the files the harness should render, at repo paths.
+// want/ are exactly what the harness should render: files at repo paths, and
+// config entries as want/<config file>#<entry name> holding the entry's
+// JSON.
 func TestRender(t *testing.T) {
 	paths, err := filepath.Glob("testdata/*.txtar")
 	if err != nil {
@@ -54,11 +56,18 @@ func TestRender(t *testing.T) {
 				t.Fatalf("rendering: %v", err)
 			}
 			got := map[string]string{}
-			for _, f := range rendered {
+			for _, f := range rendered.Files {
 				if _, dup := got[f.Path]; dup {
 					t.Errorf("rendered %s twice", f.Path)
 				}
 				got[f.Path] = string(f.Data)
+			}
+			for _, e := range rendered.Entries {
+				key := e.File + "#" + e.Name
+				if _, dup := got[key]; dup {
+					t.Errorf("rendered entry %s twice", key)
+				}
+				got[key] = string(e.Value) + "\n"
 			}
 			for _, p := range sortedKeys(want) {
 				if g, ok := got[p]; !ok {
@@ -100,10 +109,10 @@ func renderAgent(t *testing.T, h harness.Name, agent string) string {
 	if err != nil {
 		t.Fatalf("%s: rendering: %v", h, err)
 	}
-	if len(rendered) != 1 {
-		t.Fatalf("%s: rendered %d files, want 1", h, len(rendered))
+	if len(rendered.Files) != 1 {
+		t.Fatalf("%s: rendered %d files, want 1", h, len(rendered.Files))
 	}
-	return string(rendered[0].Data)
+	return string(rendered.Files[0].Data)
 }
 
 // TestRenderTolerantFrontmatter checks agent files written by other editors

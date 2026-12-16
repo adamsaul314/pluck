@@ -11,23 +11,23 @@ import (
 // renderOpenCode renders a package for OpenCode. Skills go in the shared
 // .claude/skills/ folder, which OpenCode also reads (verified in ticket #2);
 // agents and commands get OpenCode's own files.
-func renderOpenCode(pkg *plugin.Package) ([]files.File, error) {
+func renderOpenCode(pkg *plugin.Package) (Rendered, error) {
 	out := sharedSkills(pkg)
 	for _, a := range pkg.Agents {
 		data, err := openCodeAgent(a)
 		if err != nil {
-			return nil, err
+			return Rendered{}, err
 		}
 		out = append(out, files.File{Path: path.Join(".opencode/agents", a.Name+".md"), Data: data})
 	}
 	for _, c := range pkg.Commands {
 		data, err := openCodeCommand(c)
 		if err != nil {
-			return nil, err
+			return Rendered{}, err
 		}
 		out = append(out, files.File{Path: path.Join(".opencode/commands", c.Name+".md"), Data: data})
 	}
-	return out, nil
+	return Rendered{Files: out}, nil
 }
 
 // openCodeActions maps each neutral tool word to OpenCode V2 permission

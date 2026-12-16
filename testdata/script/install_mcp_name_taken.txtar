@@ -1,0 +1,34 @@
+# A server name the user already has in .mcp.json, not managed by pluck,
+# blocks the install (exit 2); nothing is written.
+release market gh-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+cp .mcp.json ../original.json
+cp pluck.lock ../original.lock
+exits 2 pluck install gh
+stderr '\.mcp\.json server github: a server with this name exists and is not managed by pluck'
+cmp .mcp.json ../original.json
+cmp pluck.lock ../original.lock
+! exists .claude
+
+-- repo/.mcp.json --
+{
+  "mcpServers": {
+    "github": { "type": "stdio", "command": "my-own-github" }
+  }
+}
+-- market/plugins/gh/pluck.yaml --
+name: gh
+description: GitHub MCP
+-- market/plugins/gh/mcp.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://api.example.com/mcp" }
+  }
+}
+-- market/plugins/gh/skills/gh-help/SKILL.md --
+---
+name: gh-help
+description: Help
+---
+Help.

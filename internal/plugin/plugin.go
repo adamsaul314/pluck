@@ -20,6 +20,7 @@ type Package struct {
 	Skills      []Skill
 	Agents      []Agent
 	Commands    []Command
+	MCPServers  []MCPServer
 }
 
 // Skill is an Agent Skills folder: SKILL.md plus any supporting files.
@@ -49,6 +50,12 @@ func Load(name string, pkgFiles []files.File) (*Package, error) {
 			}
 			pkg.Name, pkg.Description = m.Name, m.Description
 			hasManifest = true
+		case f.Path == MCPFile:
+			servers, err := loadMCP(f.Data)
+			if err != nil {
+				return nil, err
+			}
+			pkg.MCPServers = servers
 		case strings.HasPrefix(f.Path, "agents/"):
 			agent, err := loadAgent(f)
 			if err != nil {
@@ -77,8 +84,8 @@ func Load(name string, pkgFiles []files.File) (*Package, error) {
 	if !hasManifest {
 		return nil, fmt.Errorf("plugins/%s/%s not found", name, ManifestFile)
 	}
-	if len(skills) == 0 && len(pkg.Agents) == 0 && len(pkg.Commands) == 0 {
-		return nil, fmt.Errorf("package %s has nothing to install: no skills, agents or commands", name)
+	if len(skills) == 0 && len(pkg.Agents) == 0 && len(pkg.Commands) == 0 && len(pkg.MCPServers) == 0 {
+		return nil, fmt.Errorf("package %s has nothing to install: no skills, agents, commands or MCP servers", name)
 	}
 	for _, c := range pkg.Commands {
 		if _, clash := skills[c.Name]; clash {

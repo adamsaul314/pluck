@@ -99,4 +99,11 @@ func printPlan(out io.Writer, pl plan.Plan) {
 	for _, p := range pl.Deletes {
 		_, _ = fmt.Fprintf(out, "  delete %s\n", p)
 	}
+	for _, e := range pl.Entries {
+		verb := "set"
+		if e.Value == nil {
+			verb = "remove"
+		}
+		_, _ = fmt.Fprintf(out, "  %s server %s in %s\n", verb, e.Name, e.File)
+	}
 }

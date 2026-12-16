@@ -98,6 +98,7 @@ func update(out io.Writer, args []string, dryRun, force bool) error {
 		next.Packages[name] = pl.Entry(rel.Version, rel.SHA)
 		combined.Writes = append(combined.Writes, pl.Writes...)
 		combined.Deletes = append(combined.Deletes, pl.Deletes...)
+		combined.Entries = append(combined.Entries, pl.Entries...)
 		report = append(report, change)
 	}
 	if !dryRun {

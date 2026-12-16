@@ -12,8 +12,16 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/adamsaul314/pluck/internal/files"
+	"github.com/adamsaul314/pluck/internal/mcpconfig"
 	"github.com/adamsaul314/pluck/internal/plugin"
 )
+
+// Rendered is what a harness needs for a package: whole files pluck owns,
+// and entries to merge into config files it shares with the user.
+type Rendered struct {
+	Files   []files.File
+	Entries []mcpconfig.Entry
+}
 
 // Name identifies a harness.
 type Name string
@@ -28,7 +36,7 @@ const (
 // renderers holds each harness's adapter. Copilot CLI reads agents and
 // skills from Claude's .claude/ folders (verified in ticket #2), so it
 // renders exactly the same files.
-var renderers = map[Name]func(*plugin.Package) ([]files.File, error){
+var renderers = map[Name]func(*plugin.Package) (Rendered, error){
 	Claude:   renderClaude,
 	Copilot:  renderClaude,
 	OpenCode: renderOpenCode,
@@ -61,34 +69,47 @@ func Parse(names []string) ([]Name, error) {
 
 // Render renders a package for one harness, at paths relative to the repo
 // root.
-func Render(h Name, pkg *plugin.Package) ([]files.File, error) {
+func Render(h Name, pkg *plugin.Package) (Rendered, error) {
 	render, ok := renderers[h]
 	if !ok {
-		return nil, fmt.Errorf("unknown harness %q: supported harnesses are %s", h, List())
+		return Rendered{}, fmt.Errorf("unknown harness %q: supported harnesses are %s", h, List())
 	}
 	return render(pkg)
 }
 
 // RenderAll renders a package for every harness in hs and merges the result:
-// a path several harnesses share appears once. Two harnesses rendering
-// different contents at the same path is an error.
-func RenderAll(hs []Name, pkg *plugin.Package) ([]files.File, error) {
-	var out []files.File
-	seen := map[string]files.File{}
+// a file or entry several harnesses share appears once. Two harnesses
+// rendering different contents for the same file or entry is an error.
+func RenderAll(hs []Name, pkg *plugin.Package) (Rendered, error) {
+	var out Rendered
+	seenFiles := map[string]files.File{}
+	seenEntries := map[[2]string][]byte{}
 	for _, h := range hs {
-		rendered, err := Render(h, pkg)
+		r, err := Render(h, pkg)
 		if err != nil {
-			return nil, err
+			return Rendered{}, err
 		}
-		for _, f := range rendered {
-			prev, ok := seen[f.Path]
+		for _, f := range r.Files {
+			prev, ok := seenFiles[f.Path]
 			if !ok {
-				seen[f.Path] = f
-				out = append(out, f)
+				seenFiles[f.Path] = f
+				out.Files = append(out.Files, f)
 				continue
 			}
 			if !bytes.Equal(prev.Data, f.Data) || prev.Executable != f.Executable {
-				return nil, fmt.Errorf("harnesses disagree about the contents of %s", f.Path)
+				return Rendered{}, fmt.Errorf("harnesses disagree about the contents of %s", f.Path)
+			}
+		}
+		for _, e := range r.Entries {
+			key := [2]string{e.File, e.Name}
+			prev, ok := seenEntries[key]
+			if !ok {
+				seenEntries[key] = e.Value
+				out.Entries = append(out.Entries, e)
+				continue
+			}
+			if !bytes.Equal(prev, e.Value) {
+				return Rendered{}, fmt.Errorf("harnesses disagree about server %s in %s", e.Name, e.File)
 			}
 		}
 	}

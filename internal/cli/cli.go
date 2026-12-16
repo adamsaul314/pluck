@@ -60,7 +60,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.AddCommand(newInitCmd(), newInstallCmd(), newListCmd(), newRemoveCmd(), newUpdateCmd(), newHarnessCmd())
+	root.AddCommand(newInitCmd(), newInstallCmd(), newListCmd(), newRemoveCmd(), newUpdateCmd(), newHarnessCmd(), newMarketplaceCmd())
 
 	err := root.Execute()
 	if err == nil {

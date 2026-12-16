@@ -1,0 +1,45 @@
+# marketplace set changes the marketplace only while nothing is installed,
+# and only to one that can actually be fetched.
+release market tools-v1.0.0
+release other tools-v1.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+
+exec pluck marketplace set ../other
+stdout '^marketplace set to \.\./other$'
+exec pluck marketplace show
+stdout '^\.\./other$'
+
+# Unreachable: git's error, exit 1, pluck.lock unchanged.
+cp pluck.lock ../before.lock
+exits 1 pluck marketplace set file:///nonexistent/market.git
+stderr 'git clone failed'
+cmp pluck.lock ../before.lock
+
+# With packages installed, switching would strand their locked commits.
+exec pluck install tools
+exits 2 pluck marketplace set ../market
+stderr 'packages are installed from \.\./other: tools'
+stderr 'pluck remove'
+exec pluck marketplace show
+stdout '^\.\./other$'
+
+-- repo/.keep --
+-- market/plugins/tools/pluck.yaml --
+name: tools
+description: Tools
+-- market/plugins/tools/skills/lint/SKILL.md --
+---
+name: lint
+description: Lint
+---
+Lint.
+-- other/plugins/tools/pluck.yaml --
+name: tools
+description: Tools
+-- other/plugins/tools/skills/lint/SKILL.md --
+---
+name: lint
+description: Lint
+---
+Lint.

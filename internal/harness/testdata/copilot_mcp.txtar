@@ -1,0 +1,17 @@
+harness: copilot
+-- in/pluck.yaml --
+name: pkg
+description: Test package
+-- in/mcp.json --
+{"mcpServers": {"local": {"type": "stdio", "command": "my-mcp", "args": ["--stdio"]}}}
+-- want/.mcp.json#local --
+{
+  "args": [
+    "--stdio"
+  ],
+  "command": "my-mcp",
+  "tools": [
+    "*"
+  ],
+  "type": "stdio"
+}

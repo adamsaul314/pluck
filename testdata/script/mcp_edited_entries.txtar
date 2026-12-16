@@ -1,0 +1,53 @@
+# A hand-edited, pluck-owned MCP entry blocks update and remove like an
+# edited file does (exit 3, entry listed); --force overrides.
+release market gh-v1.0.0
+cp v2-mcp.json market/plugins/gh/mcp.json
+release market gh-v2.0.0
+cd repo
+exec pluck init --harness claude --marketplace ../market
+exec pluck install gh@1.0.0
+cp ../edited.json .mcp.json
+
+exits 3 pluck update gh
+stderr 'gh skipped'
+stderr '\.mcp\.json server github: edited since pluck installed it'
+cmp .mcp.json ../edited.json
+grep '^        version: 1.0.0$' pluck.lock
+
+exits 3 pluck remove gh
+stderr '\.mcp\.json server github: edited since pluck installed it'
+stderr '--force'
+cmp .mcp.json ../edited.json
+
+exec pluck update --force gh
+stdout '^gh 1.0.0 → 2.0.0$'
+grep 'https://v2.example.com/mcp' .mcp.json
+exec pluck list
+stdout '^gh +2.0.0 +ok$'
+
+cp ../edited.json .mcp.json
+exec pluck remove --force gh
+! exists .mcp.json
+
+-- edited.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://my-proxy.example.com/mcp", "tools": ["*"] }
+  }
+}
+-- v2-mcp.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://v2.example.com/mcp" }
+  }
+}
+-- repo/.keep --
+-- market/plugins/gh/pluck.yaml --
+name: gh
+description: GitHub MCP
+-- market/plugins/gh/mcp.json --
+{
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://api.example.com/mcp" }
+  }
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/adamsaul314/pluck/internal/apply"
+	"github.com/adamsaul314/pluck/internal/files"
 	"github.com/adamsaul314/pluck/internal/harness"
 	"github.com/adamsaul314/pluck/internal/lockfile"
 	"github.com/adamsaul314/pluck/internal/marketplace"
@@ -49,28 +50,16 @@ func install(out io.Writer, arg string, dryRun bool) error {
 		return err
 	}
 	if installed, ok := lock.Packages[name]; ok {
-		locked := marketplace.Release{Package: name, Version: installed.Version, SHA: installed.SHA}
-		if err := mp.VerifyLocked(locked); errors.Is(err, marketplace.ErrTagMoved) {
-			return userErrorf("%v", err)
+		if err := verifyLocked(mp, name, installed); err != nil {
+			return err
 		}
 		return userErrorf("%s is already installed at %s; use `pluck update %s` to change version", name, installed.Version, name)
 	}
-	rel, err := mp.Resolve(req)
-	if marketplace.IsUserError(err) {
-		return userErrorf("%v", err)
-	} else if err != nil {
-		return err
-	}
-	pkgFiles, err := mp.ReadPackage(rel)
+	rel, rendered, err := fetchRelease(mp, req)
 	if err != nil {
 		return err
 	}
-	pkg, err := plugin.Load(name, pkgFiles)
-	if err != nil {
-		return userErrorf("%s@%s is not a valid package: %v", name, rel.Version, err)
-	}
-
-	pl, err := plan.Install(lock, name, repoDir, harness.Claude(pkg), false)
+	pl, err := plan.Sync(lock, name, repoDir, rendered, plan.Options{})
 	if err != nil {
 		return err
 	}
@@ -79,10 +68,37 @@ func install(out io.Writer, arg string, dryRun bool) error {
 		printPlan(out, pl)
 		return nil
 	}
-	hashes := map[string]string{}
-	for _, f := range pl.Writes {
-		hashes[f.Path] = lockfile.Digest(f.Data)
-	}
-	lock.Packages[name] = lockfile.Package{Version: rel.Version, SHA: rel.SHA, Files: hashes}
+	lock.Packages[name] = pl.Entry(rel.Version, rel.SHA)
 	return apply.Apply(repoDir, pl, lock)
+}
+
+// fetchRelease resolves a request in the marketplace, loads the package and
+// renders it for the repo's harnesses.
+func fetchRelease(mp *marketplace.Marketplace, req marketplace.Request) (marketplace.Release, []files.File, error) {
+	rel, err := mp.Resolve(req)
+	if marketplace.IsUserError(err) {
+		return marketplace.Release{}, nil, userErrorf("%v", err)
+	} else if err != nil {
+		return marketplace.Release{}, nil, err
+	}
+	pkgFiles, err := mp.ReadPackage(rel)
+	if err != nil {
+		return marketplace.Release{}, nil, err
+	}
+	pkg, err := plugin.Load(rel.Package, pkgFiles)
+	if err != nil {
+		return marketplace.Release{}, nil, userErrorf("%s@%s is not a valid package: %v", rel.Package, rel.Version, err)
+	}
+	return rel, harness.Claude(pkg), nil
+}
+
+// verifyLocked fails if the release pluck.lock records for a package has had
+// its tag moved to another commit. A tag that no longer exists is not an
+// error here: the caller is either moving away from it or only reporting.
+func verifyLocked(mp *marketplace.Marketplace, name string, installed lockfile.Package) error {
+	locked := marketplace.Release{Package: name, Version: installed.Version, SHA: installed.SHA}
+	if err := mp.VerifyLocked(locked); errors.Is(err, marketplace.ErrTagMoved) {
+		return userErrorf("%v", err)
+	}
+	return nil
 }

@@ -22,20 +22,30 @@ const (
 	exitConflict   = 3
 )
 
-// userError is a mistake the user can fix (bad arguments, bad state); it
-// exits with code 2.
-type userError struct{ msg string }
+// exitError is an error that knows the exit code it should produce.
+type exitError struct {
+	msg  string
+	code int
+}
 
-func (e *userError) Error() string { return e.msg }
+func (e *exitError) Error() string { return e.msg }
 
-// skippedError reports that some of a command's work was skipped because of
-// the user's own edits, while the rest succeeded; it exits with code 3.
-type skippedError struct{ msg string }
+// ExitCode is the process exit code for this error.
+func (e *exitError) ExitCode() int { return e.code }
 
-func (e *skippedError) Error() string { return e.msg }
-
+// userErrorf reports a mistake the user can fix (bad arguments, bad state):
+// exit code 2.
 func userErrorf(format string, a ...any) error {
-	return &userError{msg: fmt.Sprintf(format, a...)}
+	return &exitError{msg: fmt.Sprintf(format, a...), code: exitUser}
+}
+
+// conflictExitCode is 3 when the only conflicts are the user's own edits
+// (--force overrides them) and 2 otherwise.
+func conflictExitCode(ce *plan.ConflictError) int {
+	if ce.OnlyEdits() {
+		return exitConflict
+	}
+	return exitUser
 }
 
 // Run executes pluck with the given arguments and returns the process exit code.
@@ -56,20 +66,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	}
 	_, _ = fmt.Fprintln(stderr, "pluck:", err)
-	var ue *userError
-	if errors.As(err, &ue) {
-		return exitUser
-	}
-	var se *skippedError
-	if errors.As(err, &se) {
-		return exitConflict
+	var ee *exitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode()
 	}
 	var ce *plan.ConflictError
 	if errors.As(err, &ce) {
-		if ce.OnlyEdits() {
-			return exitConflict
-		}
-		return exitUser
+		return conflictExitCode(ce)
 	}
 	return exitUnexpected
 }

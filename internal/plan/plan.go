@@ -61,11 +61,18 @@ func (e *ConflictError) OnlyEdits() bool {
 // folder, e.g. .claude/skills/<name>.
 const itemDepth = 3
 
-// Install plans putting package name's rendered files into the repo at
-// repoDir. If the package is already installed, files it no longer renders
-// are deleted. The user's edits to the package's files are conflicts unless
-// force is set.
-func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File, force bool) (Plan, error) {
+// Options adjust how a plan treats the user's edits.
+type Options struct {
+	// Force overwrites or deletes files the user has edited instead of
+	// reporting them as conflicts.
+	Force bool
+}
+
+// Sync plans making the repo at repoDir hold exactly package name's rendered
+// files: new and changed files are written, and files the package owned but
+// no longer renders are deleted. The user's edits to the package's files are
+// conflicts unless opts.Force is set.
+func Sync(lock lockfile.Lock, name, repoDir string, rendered []files.File, opts Options) (Plan, error) {
 	owner := map[string]string{}
 	for pkgName, pkg := range lock.Packages {
 		for path := range pkg.Files {
@@ -73,7 +80,7 @@ func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File, fo
 		}
 	}
 	edited := map[string]bool{}
-	if pkg, ok := lock.Packages[name]; ok && !force {
+	if pkg, ok := lock.Packages[name]; ok && !opts.Force {
 		paths, err := pkg.EditedFiles(repoDir)
 		if err != nil {
 			return Plan{}, err
@@ -132,6 +139,15 @@ func Install(lock lockfile.Lock, name, repoDir string, rendered []files.File, fo
 		return Plan{}, &ConflictError{Conflicts: conflicts}
 	}
 	return Plan{Writes: rendered, Deletes: deletes}, nil
+}
+
+// Entry is the lockfile record for a package once this plan is applied.
+func (p Plan) Entry(version, sha string) lockfile.Package {
+	hashes := make(map[string]string, len(p.Writes))
+	for _, f := range p.Writes {
+		hashes[f.Path] = lockfile.Digest(f.Data)
+	}
+	return lockfile.Package{Version: version, SHA: sha, Files: hashes}
 }
 
 // Remove plans deleting every file the lockfile records for package name in

@@ -5,22 +5,16 @@ package harness
 import (
 	"path"
 
+	"github.com/adamsaul314/pluck/internal/files"
 	"github.com/adamsaul314/pluck/internal/plugin"
 )
 
-// File is a rendered file, at a slash-separated path relative to the repo root.
-type File struct {
-	Path       string
-	Data       []byte
-	Executable bool
-}
-
-// Claude renders a package for Claude Code.
-func Claude(pkg *plugin.Package) []File {
-	var out []File
+// Claude renders a package for Claude Code, at paths relative to the repo root.
+func Claude(pkg *plugin.Package) []files.File {
+	var out []files.File
 	for _, s := range pkg.Skills {
 		for _, f := range s.Files {
-			out = append(out, File{
+			out = append(out, files.File{
 				Path:       path.Join(".claude/skills", s.Name, f.Path),
 				Data:       f.Data,
 				Executable: f.Executable,

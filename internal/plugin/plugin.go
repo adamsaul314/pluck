@@ -10,7 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/adamsaul314/pluck/internal/marketplace"
+	"github.com/adamsaul314/pluck/internal/files"
 )
 
 // ManifestFile is the name of a package's manifest.
@@ -27,7 +27,7 @@ type Package struct {
 type Skill struct {
 	Name string
 	// Files are relative to the skill folder and include SKILL.md.
-	Files []marketplace.File
+	Files []files.File
 }
 
 type manifest struct {
@@ -35,11 +35,13 @@ type manifest struct {
 	Description string `yaml:"description"`
 }
 
-// Load builds a package from its files, given relative to the package folder.
-func Load(files []marketplace.File) (*Package, error) {
+// Load builds the named package from its files, given relative to its folder
+// plugins/<name>/ in the marketplace.
+func Load(name string, pkgFiles []files.File) (*Package, error) {
 	var pkg Package
+	hasManifest := false
 	skills := map[string]*Skill{}
-	for _, f := range files {
+	for _, f := range pkgFiles {
 		switch {
 		case f.Path == ManifestFile:
 			var m manifest
@@ -49,6 +51,7 @@ func Load(files []marketplace.File) (*Package, error) {
 				return nil, fmt.Errorf("%s: %w", ManifestFile, err)
 			}
 			pkg.Name, pkg.Description = m.Name, m.Description
+			hasManifest = true
 		case strings.HasPrefix(f.Path, "skills/"):
 			name, rest, ok := strings.Cut(strings.TrimPrefix(f.Path, "skills/"), "/")
 			if !ok {
@@ -59,8 +62,14 @@ func Load(files []marketplace.File) (*Package, error) {
 				s = &Skill{Name: name}
 				skills[name] = s
 			}
-			s.Files = append(s.Files, marketplace.File{Path: rest, Data: f.Data, Executable: f.Executable})
+			s.Files = append(s.Files, files.File{Path: rest, Data: f.Data, Executable: f.Executable})
 		}
+	}
+	if !hasManifest {
+		return nil, fmt.Errorf("plugins/%s/%s not found", name, ManifestFile)
+	}
+	if len(skills) == 0 {
+		return nil, fmt.Errorf("package %s has no skills", name)
 	}
 	for _, s := range skills {
 		pkg.Skills = append(pkg.Skills, *s)

@@ -1,0 +1,10 @@
+# Repeated harness names are recorded once.
+exec pluck init --harness claude,claude --marketplace ../market
+cmp pluck.lock want.lock
+
+-- want.lock --
+version: 1
+marketplace: ../market
+harnesses:
+    - claude
+packages: {}

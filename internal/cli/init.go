@@ -39,6 +39,8 @@ func newInitCmd() *cobra.Command {
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
+			slices.Sort(harnesses)
+			harnesses = slices.Compact(harnesses)
 			return lockfile.Write(lockfile.FileName, lockfile.New(marketplace, harnesses))
 		},
 	}

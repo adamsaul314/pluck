@@ -15,6 +15,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"golang.org/x/mod/semver"
+
+	"github.com/adamsaul314/pluck/internal/files"
 )
 
 // Marketplace is a fetched local mirror of a marketplace repository.
@@ -22,13 +26,19 @@ type Marketplace struct {
 	dir string
 }
 
-// File is one file of a package at a given commit.
-type File struct {
-	// Path is relative to the package's folder, slash-separated.
-	Path       string
-	Data       []byte
-	Executable bool
+// Release is one released version of a package.
+type Release struct {
+	Package string
+	// Tag is the git tag, e.g. code-review-v1.2.0.
+	Tag string
+	// Version is the semver without the leading "v", e.g. 1.2.0.
+	Version string
+	// SHA is the commit the tag points at.
+	SHA string
 }
+
+// ErrNoRelease means a package has no release tags in the marketplace.
+var ErrNoRelease = errors.New("no releases")
 
 // Fetch mirrors the marketplace at source into the user's cache and brings it
 // up to date. A source that names an existing local directory is resolved
@@ -62,17 +72,42 @@ func Fetch(source, baseDir string) (*Marketplace, error) {
 	return &Marketplace{dir: dir}, nil
 }
 
-// Tags returns every tag in the marketplace.
-func (m *Marketplace) Tags() ([]string, error) {
-	out, err := git(m.dir, "tag", "--list")
+// Latest returns the package's highest release. Releases are tags named
+// <package>-v<MAJOR.MINOR.PATCH>; prereleases, short versions and
+// build-metadata tags are ignored.
+func (m *Marketplace) Latest(pkg string) (Release, error) {
+	out, err := git(m.dir, "tag", "--list", pkg+"-v*")
 	if err != nil {
-		return nil, err
+		return Release{}, err
 	}
-	return strings.Fields(string(out)), nil
+	best := Release{Package: pkg}
+	for _, tag := range strings.Fields(string(out)) {
+		v := "v" + strings.TrimPrefix(tag, pkg+"-v")
+		if semver.Canonical(v) != v || semver.Prerelease(v) != "" {
+			continue
+		}
+		if best.Tag == "" || semver.Compare(v, "v"+best.Version) > 0 {
+			best.Tag, best.Version = tag, v[1:]
+		}
+	}
+	if best.Tag == "" {
+		return Release{}, fmt.Errorf("package %q: %w (expected tags like %s-v1.0.0)", pkg, ErrNoRelease, pkg)
+	}
+	best.SHA, err = m.commit(best.Tag)
+	if err != nil {
+		return Release{}, err
+	}
+	return best, nil
 }
 
-// Commit resolves a tag to the commit SHA it points at.
-func (m *Marketplace) Commit(tag string) (string, error) {
+// ReadPackage returns every file in the release's package folder, with
+// paths relative to that folder.
+func (m *Marketplace) ReadPackage(r Release) ([]files.File, error) {
+	return m.readDir(r.SHA, "plugins/"+r.Package)
+}
+
+// commit resolves a tag to the commit SHA it points at.
+func (m *Marketplace) commit(tag string) (string, error) {
 	out, err := git(m.dir, "rev-parse", "--verify", "--quiet", "refs/tags/"+tag+"^{commit}")
 	if err != nil {
 		return "", err
@@ -80,16 +115,16 @@ func (m *Marketplace) Commit(tag string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// ReadDir returns every file under dir (slash-separated, relative to the repo
+// readDir returns every file under dir (slash-separated, relative to the repo
 // root) at the given commit, with paths relative to dir.
-func (m *Marketplace) ReadDir(sha, dir string) ([]File, error) {
+func (m *Marketplace) readDir(sha, dir string) ([]files.File, error) {
 	prefix := strings.TrimSuffix(dir, "/") + "/"
-	out, err := git(m.dir, "ls-tree", "-r", "-z", "--full-tree", sha, "--", prefix)
+	listing, err := git(m.dir, "ls-tree", "-r", "-z", "--full-tree", sha, "--", prefix)
 	if err != nil {
 		return nil, err
 	}
-	var files []File
-	for _, entry := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+	var out []files.File
+	for _, entry := range strings.Split(strings.TrimSuffix(string(listing), "\x00"), "\x00") {
 		if entry == "" {
 			continue
 		}
@@ -110,13 +145,13 @@ func (m *Marketplace) ReadDir(sha, dir string) ([]File, error) {
 		if err != nil {
 			return nil, fmt.Errorf("unexpected git file mode %q", fields[0])
 		}
-		files = append(files, File{
+		out = append(out, files.File{
 			Path:       strings.TrimPrefix(path, prefix),
 			Data:       data,
 			Executable: mode&0o111 != 0,
 		})
 	}
-	return files, nil
+	return out, nil
 }
 
 // git runs git in dir and returns its stdout. On failure the error carries

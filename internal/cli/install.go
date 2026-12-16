@@ -7,11 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/mod/semver"
 
+	"github.com/adamsaul314/pluck/internal/files"
 	"github.com/adamsaul314/pluck/internal/harness"
 	"github.com/adamsaul314/pluck/internal/lockfile"
 	"github.com/adamsaul314/pluck/internal/marketplace"
@@ -42,21 +41,19 @@ func install(name string) error {
 	if err != nil {
 		return err
 	}
-	tag, version, err := latestRelease(mp, name)
+	rel, err := mp.Latest(name)
+	if errors.Is(err, marketplace.ErrNoRelease) {
+		return userErrorf("%v", err)
+	} else if err != nil {
+		return err
+	}
+	pkgFiles, err := mp.ReadPackage(rel)
 	if err != nil {
 		return err
 	}
-	sha, err := mp.Commit(tag)
+	pkg, err := plugin.Load(name, pkgFiles)
 	if err != nil {
-		return err
-	}
-	files, err := mp.ReadDir(sha, "plugins/"+name)
-	if err != nil {
-		return err
-	}
-	pkg, err := plugin.Load(files)
-	if err != nil {
-		return userErrorf("package %s@%s is invalid: %v", name, version, err)
+		return userErrorf("%s@%s is not a valid package: %v", name, rel.Version, err)
 	}
 
 	hashes := map[string]string{}
@@ -67,35 +64,11 @@ func install(name string) error {
 		sum := sha256.Sum256(f.Data)
 		hashes[f.Path] = "sha256:" + hex.EncodeToString(sum[:])
 	}
-	lock.Packages[name] = lockfile.Package{Version: version, SHA: sha, Files: hashes}
+	lock.Packages[name] = lockfile.Package{Version: rel.Version, SHA: rel.SHA, Files: hashes}
 	return lockfile.Write(lockfile.FileName, lock)
 }
 
-// latestRelease finds the release tag to install for a package.
-func latestRelease(mp *marketplace.Marketplace, name string) (tag, version string, err error) {
-	tags, err := mp.Tags()
-	if err != nil {
-		return "", "", err
-	}
-	prefix := name + "-v"
-	best := ""
-	for _, t := range tags {
-		v, ok := strings.CutPrefix(t, prefix)
-		sv := "v" + v
-		if !ok || !semver.IsValid(sv) || semver.Prerelease(sv) != "" {
-			continue
-		}
-		if best == "" || semver.Compare(sv, best) > 0 {
-			best, tag, version = sv, t, v
-		}
-	}
-	if tag == "" {
-		return "", "", userErrorf("package %q has no releases in the marketplace (expected tags like %s1.0.0)", name, prefix)
-	}
-	return tag, version, nil
-}
-
-func writeFile(f harness.File) error {
+func writeFile(f files.File) error {
 	path := filepath.FromSlash(f.Path)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

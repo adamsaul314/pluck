@@ -8,7 +8,11 @@ exec pluck install code-review
 exec pluck install tools
 mkdir .claude/skills/my-own
 cp ../mine.md .claude/skills/my-own/SKILL.md
+exec pluck list
+cmp stdout ../after-reinstall.txt
 
+# remove works offline: it needs only pluck.lock.
+mv ../market ../market-away
 exec pluck remove code-review
 ! exists .claude/skills/review
 exists .claude/skills/lint/SKILL.md
@@ -17,6 +21,7 @@ exec pluck list
 cmp stdout ../after-remove.txt
 ! grep code-review pluck.lock
 
+mv ../market-away ../market
 exec pluck install code-review
 exists .claude/skills/review/scripts/check.sh
 exec pluck list

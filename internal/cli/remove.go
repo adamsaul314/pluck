@@ -2,9 +2,12 @@ package cli
 
 import (
 	"errors"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -31,33 +34,33 @@ func remove(name string) error {
 	if !ok {
 		return userErrorf("%s is not installed; `pluck list` shows what is", name)
 	}
-	paths := make([]string, 0, len(pkg.Files))
-	for path := range pkg.Files {
-		paths = append(paths, filepath.FromSlash(path))
-	}
-	slices.Sort(paths)
+	paths := slices.Sorted(maps.Keys(pkg.Files))
 	for _, path := range paths {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(filepath.FromSlash(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
 	for _, path := range paths {
-		pruneEmptyDirs(filepath.Dir(path))
+		pruneEmptyDirs(path)
 	}
 	delete(lock.Packages, name)
 	return lockfile.Write(lockfile.FileName, lock)
 }
 
-// pruneEmptyDirs removes dir and its parents, up to the repo root, for as
-// long as they are empty.
-func pruneEmptyDirs(dir string) {
-	for dir != "." && dir != string(filepath.Separator) {
-		if err := os.Remove(dir); err != nil {
-			// Not empty (or already gone): stop climbing.
-			if !errors.Is(err, os.ErrNotExist) {
-				return
-			}
+// harnessDirDepth is how many leading path elements belong to the harness's
+// own folders (.claude/skills, .opencode/agents, ...). pluck never removes
+// those, only folders below them that held an item.
+const harnessDirDepth = 2
+
+// pruneEmptyDirs removes the now-empty folders between a deleted file and its
+// harness folder: for .claude/skills/review/scripts/check.sh that is
+// scripts/ and then review/, but never .claude/skills/ or .claude/.
+func pruneEmptyDirs(file string) {
+	parts := strings.Split(file, "/")
+	for n := len(parts) - 1; n > harnessDirDepth; n-- {
+		dir := filepath.FromSlash(strings.Join(parts[:n], "/"))
+		if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return // not empty: everything above it is in use too
 		}
-		dir = filepath.Dir(dir)
 	}
 }

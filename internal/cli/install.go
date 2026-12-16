@@ -76,12 +76,3 @@ func writeFile(f files.File) error {
 	}
 	return os.WriteFile(path, f.Data, mode)
 }
-
-// readLock loads pluck.lock from the current directory.
-func readLock() (lockfile.Lock, error) {
-	lock, err := lockfile.Read(lockfile.FileName)
-	if errors.Is(err, fs.ErrNotExist) {
-		return lockfile.Lock{}, userErrorf("no %s here: run `pluck init` first", lockfile.FileName)
-	}
-	return lock, err
-}

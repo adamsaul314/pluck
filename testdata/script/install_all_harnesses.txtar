@@ -1,0 +1,54 @@
+# Declaring all three harnesses installs the union of their files, with each
+# shared path written and recorded once; an OpenCode-only repo gets the
+# shared skills folder plus OpenCode's own files.
+release market toolkit-v1.0.0
+
+cd all
+exec pluck init --harness claude,copilot,opencode --marketplace ../market
+exec pluck install toolkit
+exists .claude/skills/review/SKILL.md
+exists .claude/agents/reviewer.md
+exists .claude/skills/greet/SKILL.md
+exists .opencode/agents/reviewer.md
+exists .opencode/commands/greet.md
+grep -count=1 '\.claude/skills/review/SKILL.md: sha256' pluck.lock
+grep -count=1 '\.claude/agents/reviewer.md: sha256' pluck.lock
+exec pluck list
+stdout '^toolkit +1.0.0 +ok$'
+exec pluck remove toolkit
+! exists .claude/agents/reviewer.md
+! exists .opencode/agents/reviewer.md
+! exists .opencode/commands/greet.md
+
+cd ../opencode-only
+exec pluck init --harness opencode --marketplace ../market
+exec pluck install toolkit
+exists .claude/skills/review/SKILL.md
+exists .opencode/agents/reviewer.md
+exists .opencode/commands/greet.md
+! exists .claude/agents
+! exists .claude/skills/greet
+
+-- market/plugins/toolkit/pluck.yaml --
+name: toolkit
+description: A bit of everything
+-- market/plugins/toolkit/agents/reviewer.md --
+---
+name: reviewer
+description: Reviews code
+tools: [read, search]
+---
+Review.
+-- market/plugins/toolkit/commands/greet.md --
+---
+description: Greets
+---
+Hello $ARGUMENTS.
+-- market/plugins/toolkit/skills/review/SKILL.md --
+---
+name: review
+description: Review
+---
+Review.
+-- all/.keep --
+-- opencode-only/.keep --

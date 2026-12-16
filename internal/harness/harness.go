@@ -20,20 +20,22 @@ type Name string
 
 // The harnesses pluck renders for.
 const (
-	Claude  Name = "claude"
-	Copilot Name = "copilot"
+	Claude   Name = "claude"
+	Copilot  Name = "copilot"
+	OpenCode Name = "opencode"
 )
 
 // renderers holds each harness's adapter. Copilot CLI reads agents and
 // skills from Claude's .claude/ folders (verified in ticket #2), so it
 // renders exactly the same files.
 var renderers = map[Name]func(*plugin.Package) ([]files.File, error){
-	Claude:  renderClaude,
-	Copilot: renderClaude,
+	Claude:   renderClaude,
+	Copilot:  renderClaude,
+	OpenCode: renderOpenCode,
 }
 
 // Names lists every harness, in the order help text shows them.
-var Names = []Name{Claude, Copilot}
+var Names = []Name{Claude, Copilot, OpenCode}
 
 // List is the harness names, comma-separated, for messages and help.
 func List() string {
@@ -93,7 +95,9 @@ func RenderAll(hs []Name, pkg *plugin.Package) ([]files.File, error) {
 	return out, nil
 }
 
-func renderClaude(pkg *plugin.Package) ([]files.File, error) {
+// sharedSkills places each skill folder, verbatim, in .claude/skills/,
+// which all three harnesses read.
+func sharedSkills(pkg *plugin.Package) []files.File {
 	var out []files.File
 	for _, s := range pkg.Skills {
 		for _, f := range s.Files {
@@ -104,6 +108,11 @@ func renderClaude(pkg *plugin.Package) ([]files.File, error) {
 			})
 		}
 	}
+	return out
+}
+
+func renderClaude(pkg *plugin.Package) ([]files.File, error) {
+	out := sharedSkills(pkg)
 	for _, a := range pkg.Agents {
 		data, err := claudeAgent(a)
 		if err != nil {

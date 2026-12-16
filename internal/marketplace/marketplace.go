@@ -13,11 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
-
-	"golang.org/x/mod/semver"
 
 	"github.com/adamsaul314/pluck/internal/files"
 )
@@ -26,30 +23,6 @@ import (
 type Marketplace struct {
 	dir string
 }
-
-// Release is one released version of a package.
-type Release struct {
-	Package string
-	// Tag is the git tag, e.g. code-review-v1.2.0.
-	Tag string
-	// Version is the semver without the leading "v", e.g. 1.2.0.
-	Version string
-	// SHA is the commit the tag points at.
-	SHA string
-}
-
-// ErrNoRelease means a package has no release tags in the marketplace.
-var ErrNoRelease = errors.New("no releases")
-
-// ErrUnknownPackage means the marketplace has no tags at all for a package.
-var ErrUnknownPackage = errors.New("not in the marketplace")
-
-// ErrTagMoved means a release tag now points at a different commit than the
-// one pluck.lock recorded.
-var ErrTagMoved = errors.New("has moved")
-
-// ErrNoVersion means a package exists but the requested version doesn't.
-var ErrNoVersion = errors.New("version not found")
 
 // Fetch mirrors the marketplace at source into the user's cache and brings it
 // up to date. A source that names an existing local directory is resolved
@@ -81,88 +54,6 @@ func Fetch(source, baseDir string) (*Marketplace, error) {
 		return nil, err
 	}
 	return &Marketplace{dir: dir}, nil
-}
-
-// Latest returns the package's highest release. Releases are tags named
-// <package>-v<MAJOR.MINOR.PATCH>; prereleases are only installed when named
-// exactly, and short versions and build-metadata tags are never releases.
-func (m *Marketplace) Latest(pkg string) (Release, error) {
-	versions, err := m.releases(pkg)
-	if err != nil {
-		return Release{}, err
-	}
-	if len(versions) == 0 || semver.Prerelease("v"+versions[0]) != "" {
-		return Release{}, fmt.Errorf("%s has %w: tag one like %s-v1.0.0, or name a prerelease exactly", pkg, ErrNoRelease, pkg)
-	}
-	return m.Version(pkg, versions[0])
-}
-
-// Version returns the release of pkg tagged exactly <pkg>-v<version>.
-func (m *Marketplace) Version(pkg, version string) (Release, error) {
-	versions, err := m.releases(pkg)
-	if err != nil {
-		return Release{}, err
-	}
-	if !slices.Contains(versions, version) {
-		if len(versions) == 0 {
-			return Release{}, fmt.Errorf("%s has %w: tag one like %s-v1.0.0", pkg, ErrNoRelease, pkg)
-		}
-		return Release{}, fmt.Errorf("%s has no version %s: %w (available: %s)", pkg, version, ErrNoVersion, strings.Join(versions, ", "))
-	}
-	tag := pkg + "-v" + version
-	sha, err := m.commit(tag)
-	if err != nil {
-		return Release{}, err
-	}
-	return Release{Package: pkg, Tag: tag, Version: version, SHA: sha}, nil
-}
-
-// Locked returns the release pluck.lock recorded for pkg at version, failing
-// with ErrTagMoved if the tag no longer points at the recorded commit sha.
-func (m *Marketplace) Locked(pkg, version, sha string) (Release, error) {
-	rel, err := m.Version(pkg, version)
-	if err != nil {
-		return Release{}, err
-	}
-	if rel.SHA != sha {
-		return Release{}, fmt.Errorf("tag %s %w: pluck.lock records %s but it now points at %s; "+
-			"someone re-tagged this release, so check the change with the marketplace's maintainer before trusting it",
-			rel.Tag, ErrTagMoved, sha, rel.SHA)
-	}
-	return rel, nil
-}
-
-// releases lists pkg's released versions (without the leading "v"): stable
-// releases highest first, then prereleases highest first. A package with no
-// <pkg>-v* tags at all is ErrUnknownPackage.
-func (m *Marketplace) releases(pkg string) ([]string, error) {
-	out, err := git(m.dir, "tag", "--list", pkg+"-v*")
-	if err != nil {
-		return nil, err
-	}
-	if len(strings.Fields(string(out))) == 0 {
-		return nil, fmt.Errorf("%s is %w: no %s-v<version> tags found", pkg, ErrUnknownPackage, pkg)
-	}
-	var stable, pre []string
-	for _, tag := range strings.Fields(string(out)) {
-		v := "v" + strings.TrimPrefix(tag, pkg+"-v")
-		switch {
-		case semver.Canonical(v) != v:
-			continue
-		case semver.Prerelease(v) != "":
-			pre = append(pre, v)
-		default:
-			stable = append(stable, v)
-		}
-	}
-	var versions []string
-	for _, group := range [][]string{stable, pre} {
-		slices.SortFunc(group, func(a, b string) int { return semver.Compare(b, a) })
-		for _, v := range group {
-			versions = append(versions, v[1:])
-		}
-	}
-	return versions, nil
 }
 
 // ReadPackage returns every file in the release's package folder, with

@@ -14,6 +14,7 @@ cd repo
 exits 2 pluck install code-review
 stderr 'code-review-v1.0.0 has moved'
 stderr 'pluck.lock records [0-9a-f]{40}'
+stderr 'pluck remove code-review'
 cmp .claude/skills/review/SKILL.md ../market-original.md
 cmp pluck.lock ../installed.lock
 

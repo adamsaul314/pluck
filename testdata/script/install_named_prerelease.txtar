@@ -6,6 +6,7 @@ cd repo
 exec pluck init --harness claude --marketplace ../market
 exits 2 pluck install tools
 stderr 'no releases'
+stderr 'prereleases: 2.0.0-beta.1'
 exec pluck install tools@2.0.0-beta.1
 grep '^        version: 2.0.0-beta.1$' pluck.lock
 exists .claude/skills/lint/SKILL.md

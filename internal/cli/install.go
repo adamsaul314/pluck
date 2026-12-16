@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -31,8 +30,12 @@ func newInstallCmd() *cobra.Command {
 	return cmd
 }
 
-func install(out io.Writer, request string, dryRun bool) error {
-	name, version, pinned := strings.Cut(request, "@")
+func install(out io.Writer, arg string, dryRun bool) error {
+	req, err := marketplace.ParseRequest(arg)
+	if err != nil {
+		return userErrorf("%v", err)
+	}
+	name := req.Package
 	lock, err := readLock()
 	if err != nil {
 		return err
@@ -46,19 +49,17 @@ func install(out io.Writer, request string, dryRun bool) error {
 		return err
 	}
 	if installed, ok := lock.Packages[name]; ok {
-		if _, err := mp.Locked(name, installed.Version, installed.SHA); err != nil {
-			return marketplaceError(err)
+		locked := marketplace.Release{Package: name, Version: installed.Version, SHA: installed.SHA}
+		if err := mp.VerifyLocked(locked); errors.Is(err, marketplace.ErrTagMoved) {
+			return userErrorf("%v", err)
 		}
 		return userErrorf("%s is already installed at %s; use `pluck update %s` to change version", name, installed.Version, name)
 	}
-	var rel marketplace.Release
-	if pinned {
-		rel, err = mp.Version(name, version)
-	} else {
-		rel, err = mp.Latest(name)
-	}
-	if err != nil {
-		return marketplaceError(err)
+	rel, err := mp.Resolve(req)
+	if marketplace.IsUserError(err) {
+		return userErrorf("%v", err)
+	} else if err != nil {
+		return err
 	}
 	pkgFiles, err := mp.ReadPackage(rel)
 	if err != nil {
@@ -84,20 +85,4 @@ func install(out io.Writer, request string, dryRun bool) error {
 	}
 	lock.Packages[name] = lockfile.Package{Version: rel.Version, SHA: rel.SHA, Files: hashes}
 	return apply.Apply(repoDir, pl, lock)
-}
-
-// marketplaceError turns the marketplace's "you asked for something that
-// isn't there" errors into user errors (exit 2).
-func marketplaceError(err error) error {
-	for _, target := range []error{
-		marketplace.ErrUnknownPackage,
-		marketplace.ErrNoRelease,
-		marketplace.ErrNoVersion,
-		marketplace.ErrTagMoved,
-	} {
-		if errors.Is(err, target) {
-			return userErrorf("%v", err)
-		}
-	}
-	return err
 }

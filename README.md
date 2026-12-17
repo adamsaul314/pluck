@@ -9,12 +9,11 @@ pluck never overwrites files you've edited, and never touches files it didn't in
 ## Install
 
 ```sh
-brew install adamsaul314/tap/pluck   # macOS and Linux
-npm install -g @adamsaul314/pluck    # any machine with Node 18+
-go install github.com/adamsaul314/pluck@latest
+brew install adamsaul314/tap/pluck              # macOS and Linux
+go install github.com/adamsaul314/pluck@latest  # with Go 1.27.4+
 ```
 
-These work once the first release is published. Until then, build from a clone: `git clone https://github.com/adamsaul314/pluck && cd pluck && go install .` (Go 1.27.4+).
+Prebuilt binaries for macOS and Linux (amd64 and arm64) are on the [releases page](https://github.com/adamsaul314/pluck/releases).
 
 pluck needs `git` on your `PATH`, and uses your normal git credentials (SSH keys, credential helpers) for private marketplaces. Check the install with `pluck --version`.
 
